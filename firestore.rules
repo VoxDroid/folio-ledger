@@ -1,0 +1,224 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTaxSettings(data, userId) {
+      return data.userId == userId &&
+        data.businessName is string && data.businessName.size() <= 100 &&
+        data.businessEmail is string && data.businessEmail.size() <= 120 &&
+        data.businessAddress is string && data.businessAddress.size() <= 240 &&
+        data.currencyCode is string && data.currencyCode.size() == 3 &&
+        data.effectiveTaxRatePct is int && data.effectiveTaxRatePct >= 0 && data.effectiveTaxRatePct <= 60 &&
+        data.includeSelfEmploymentTax is bool &&
+        data.invoicePrefix is string && data.invoicePrefix.size() >= 1 && data.invoicePrefix.size() <= 10 &&
+        data.nextInvoiceNumber is int && data.nextInvoiceNumber >= 1 && data.nextInvoiceNumber <= 999999 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidInvoice(data, userId) {
+      return data.userId == userId &&
+        data.invoiceNumber is string && data.invoiceNumber.size() >= 1 && data.invoiceNumber.size() <= 32 &&
+        data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 120 &&
+        data.clientEmail is string && data.clientEmail.size() <= 120 &&
+        data.status in ['DRAFT', 'SENT', 'PAID', 'OVERDUE'] &&
+        data.issueDateMillis is int && data.issueDateMillis > 0 &&
+        data.dueDateMillis is int && data.dueDateMillis > 0 &&
+        data.taxRatePct is int && data.taxRatePct >= 0 && data.taxRatePct <= 50 &&
+        data.notes is string && data.notes.size() <= 500 &&
+        data.lineItems is list && data.lineItems.size() >= 1 && data.lineItems.size() <= 25 &&
+        data.lineItems[0] is map &&
+        data.lineItems[0].description is string && data.lineItems[0].description.size() >= 1 && data.lineItems[0].description.size() <= 160 &&
+        data.lineItems[0].quantity is int && data.lineItems[0].quantity >= 1 && data.lineItems[0].quantity <= 100000 &&
+        data.lineItems[0].unitPriceCents is int && data.lineItems[0].unitPriceCents >= 0 && data.lineItems[0].unitPriceCents <= 10000000000 &&
+        data.subtotalCents is int && data.subtotalCents >= 0 && data.subtotalCents <= 10000000000 &&
+        data.taxCents is int && data.taxCents >= 0 && data.taxCents <= 10000000000 &&
+        data.totalCents is int && data.totalCents >= 0 && data.totalCents <= 10000000000 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidExpense(data, userId) {
+      return data.userId == userId &&
+        data.merchant is string && data.merchant.size() >= 1 && data.merchant.size() <= 120 &&
+        data.category in ['EQUIPMENT', 'SOFTWARE', 'TRAVEL', 'STUDIO', 'MEALS', 'CONTRACTORS', 'OTHER'] &&
+        data.amountCents is int && data.amountCents > 0 && data.amountCents <= 10000000000 &&
+        data.dateMillis is int && data.dateMillis > 0 &&
+        data.deductible is bool &&
+        data.receiptLocalPath is string && data.receiptLocalPath.size() <= 400 &&
+        data.notes is string && data.notes.size() <= 400 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTaxPayment(data, userId) {
+      return data.userId == userId &&
+        data.taxYear is int && data.taxYear >= 2020 && data.taxYear <= 2100 &&
+        data.quarter is int && data.quarter >= 1 && data.quarter <= 4 &&
+        data.paidAmountCents is int && data.paidAmountCents >= 0 && data.paidAmountCents <= 10000000000 &&
+        data.paidDateMillis is int && data.paidDateMillis >= 0 &&
+        data.settled is bool &&
+        data.notes is string && data.notes.size() <= 300 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId} {
+
+      match /profile/{profileDocId} {
+        allow get: if isOwner(userId) && profileDocId == 'settings';
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          profileDocId == 'settings' &&
+          incoming().keys().hasAll([
+            'userId', 'businessName', 'businessEmail', 'businessAddress',
+            'currencyCode', 'effectiveTaxRatePct', 'includeSelfEmploymentTax',
+            'invoicePrefix', 'nextInvoiceNumber', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'businessName', 'businessEmail', 'businessAddress',
+            'currencyCode', 'effectiveTaxRatePct', 'includeSelfEmploymentTax',
+            'invoicePrefix', 'nextInvoiceNumber', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidTaxSettings(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          profileDocId == 'settings' &&
+          isValidTaxSettings(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'businessName', 'businessEmail', 'businessAddress',
+              'currencyCode', 'effectiveTaxRatePct', 'includeSelfEmploymentTax',
+              'invoicePrefix', 'updatedAt'
+            ]) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'nextInvoiceNumber', 'updatedAt'
+            ])
+          );
+
+        allow delete: if false;
+      }
+
+      match /invoices/{invoiceId} {
+        allow get: if isOwner(userId) && isValidId(invoiceId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(invoiceId) &&
+          incoming().keys().hasAll([
+            'userId', 'invoiceNumber', 'clientName', 'clientEmail', 'status',
+            'issueDateMillis', 'dueDateMillis', 'taxRatePct', 'notes', 'lineItems',
+            'subtotalCents', 'taxCents', 'totalCents', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'invoiceNumber', 'clientName', 'clientEmail', 'status',
+            'issueDateMillis', 'dueDateMillis', 'taxRatePct', 'notes', 'lineItems',
+            'subtotalCents', 'taxCents', 'totalCents', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidInvoice(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(invoiceId) &&
+          isValidInvoice(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'invoiceNumber', 'clientName', 'clientEmail', 'status',
+              'issueDateMillis', 'dueDateMillis', 'taxRatePct', 'notes',
+              'lineItems', 'subtotalCents', 'taxCents', 'totalCents', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isOwner(userId) && isValidId(invoiceId);
+      }
+
+      match /expenses/{expenseId} {
+        allow get: if isOwner(userId) && isValidId(expenseId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(expenseId) &&
+          incoming().keys().hasAll([
+            'userId', 'merchant', 'category', 'amountCents', 'dateMillis',
+            'deductible', 'receiptLocalPath', 'notes', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'merchant', 'category', 'amountCents', 'dateMillis',
+            'deductible', 'receiptLocalPath', 'notes', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidExpense(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(expenseId) &&
+          isValidExpense(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'merchant', 'category', 'amountCents', 'dateMillis',
+            'deductible', 'receiptLocalPath', 'notes', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(expenseId);
+      }
+
+      match /taxPayments/{quarterId} {
+        allow get: if isOwner(userId) && isValidId(quarterId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(quarterId) &&
+          incoming().keys().hasAll([
+            'userId', 'taxYear', 'quarter', 'paidAmountCents',
+            'paidDateMillis', 'settled', 'notes', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'taxYear', 'quarter', 'paidAmountCents',
+            'paidDateMillis', 'settled', 'notes', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidTaxPayment(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(quarterId) &&
+          isValidTaxPayment(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'paidAmountCents', 'paidDateMillis', 'settled', 'notes', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(quarterId);
+      }
+    }
+  }
+}

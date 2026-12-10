@@ -1,0 +1,31 @@
+package com.example.ui.theme
+
+import androidx.compose.ui.graphics.Color
+
+// Swiss Editorial Print Palette — Archival Paper (Light)
+val ArchivalPaper = Color(0xFFF7F5F0)
+val CrispCardStock = Color(0xFFFDFCF9)
+val LedgerTint = Color(0xFFECE8DF)
+val CarbonInk = Color(0xFF111111)
+val GraphiteInk = Color(0xFF57534E)
+val HairlineRule = Color(0xFFD6D1C7)
+val SignalVermilion = Color(0xFFD9381E)
+val SignalVermilionSoft = Color(0xFFFCE9E5)
+val MintLedger = Color(0xFF1B5E3A)
+val MintLedgerSoft = Color(0xFFE4F0E9)
+val AmberDraft = Color(0xFF9A5B13)
+val AmberDraftSoft = Color(0xFFF7ECE0)
+
+// Swiss Editorial Print Palette — Drafting Desk (Dark)
+val DraftingCharcoal = Color(0xFF141413)
+val DraftingCard = Color(0xFF1D1C1A)
+val DraftingMuted = Color(0xFF282623)
+val BonePaper = Color(0xFFF4F1EA)
+val WarmSlate = Color(0xFFA8A29E)
+val DraftingRule = Color(0xFF36332E)
+val SignalVermilionDark = Color(0xFFE84A2F)
+val SignalVermilionDarkSoft = Color(0xFF3A1B16)
+val MintLedgerDark = Color(0xFF52B788)
+val MintLedgerDarkSoft = Color(0xFF162B20)
+val AmberDraftDark = Color(0xFFE09F3E)
+val AmberDraftDarkSoft = Color(0xFF2D2212)

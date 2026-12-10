@@ -1,0 +1,35 @@
+<resources>
+    <string name="app_name">Folio</string>
+    <string name="app_tagline">Freelance Invoice, Expense &amp; Tax Vault</string>
+    <string name="auth_headline">Precision accounting for independent operators.</string>
+    <string name="auth_subcopy">Issue Swiss-grid PDF invoices, vault deductible receipts, and calculate quarterly tax reserves in real time across your devices.</string>
+    <string name="auth_pillar_invoice">01 / PDF Invoices &amp; Status Ledger</string>
+    <string name="auth_pillar_expense">02 / Receipt Vault &amp; Deductions</string>
+    <string name="auth_pillar_tax">03 / Live Tax Reserve &amp; Quarterly Filings</string>
+    <string name="sign_in_google">Sign in with Google</string>
+    <string name="sign_up_google">Create account with Google</string>
+    <string name="auth_tab_sign_in">Sign In</string>
+    <string name="auth_tab_sign_up">Sign Up</string>
+    <string name="auth_signin_headline">Welcome back to your desk.</string>
+    <string name="auth_signup_headline">Open your independent studio ledger.</string>
+    <string name="sign_out">Sign out</string>
+    <string name="nav_ledger">Ledger</string>
+    <string name="nav_invoices">Invoices</string>
+    <string name="nav_expenses">Expenses</string>
+    <string name="nav_tax_vault">Tax Vault</string>
+    <string name="action_new_invoice">New Invoice</string>
+    <string name="action_log_expense">Log Expense</string>
+    <string name="action_export_pdf">Export PDF</string>
+    <string name="action_export_csv">Export Tax CSV</string>
+    <string name="action_upgrade_pro">Upgrade to Folio Pro</string>
+    <string name="tier_free">FREE</string>
+    <string name="tier_pro">PRO</string>
+    <string name="empty_invoices_title">No invoices issued yet</string>
+    <string name="empty_invoices_body">Draft your first itemized invoice to generate a print-grade Swiss PDF and feed your live tax reserve.</string>
+    <string name="empty_expenses_title">No receipts logged</string>
+    <string name="empty_expenses_body">Capture deductible software, studio, equipment, or travel costs to lower your estimated tax burden.</string>
+    <string name="error_retry">Retry</string>
+    <string name="cd_app_masthead">Folio editorial geometric artwork</string>
+    <string name="cd_receipt_preview">Receipt image preview</string>
+    <string name="cd_account_menu">Account and subscription settings</string>
+</resources>

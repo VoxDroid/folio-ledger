@@ -1,0 +1,6 @@
+{
+  "name": "Folio",
+  "description": "Swiss editorial freelance invoice, expense, and tax vault with cloud sync and Google Play subscriptions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,293 @@
+{
+  "entities": {
+    "TaxSettings": {
+      "title": "TaxSettings",
+      "description": "User studio profile, invoicing sequence, and deterministic tax rate configuration.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated owner UID."
+        },
+        "businessName": {
+          "type": "string",
+          "description": "Studio or freelancer name printed on exported PDF invoices."
+        },
+        "businessEmail": {
+          "type": "string",
+          "description": "Billing email displayed on invoices."
+        },
+        "businessAddress": {
+          "type": "string",
+          "description": "Billing address displayed on invoices."
+        },
+        "currencyCode": {
+          "type": "string",
+          "description": "ISO 4217 currency code (e.g. USD, EUR, GBP)."
+        },
+        "effectiveTaxRatePct": {
+          "type": "integer",
+          "description": "Estimated income tax reserve percentage (0-60)."
+        },
+        "includeSelfEmploymentTax": {
+          "type": "boolean",
+          "description": "Whether to include 15.3% self-employment reserve on net profit."
+        },
+        "invoicePrefix": {
+          "type": "string",
+          "description": "Prefix for generated invoice numbers (e.g. FOL)."
+        },
+        "nextInvoiceNumber": {
+          "type": "integer",
+          "description": "Auto-incrementing invoice number sequence."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "businessName",
+        "businessEmail",
+        "businessAddress",
+        "currencyCode",
+        "effectiveTaxRatePct",
+        "includeSelfEmploymentTax",
+        "invoicePrefix",
+        "nextInvoiceNumber",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "Itemized freelance client invoice with line items and settlement status.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated owner UID."
+        },
+        "invoiceNumber": {
+          "type": "string",
+          "description": "Formatted invoice identifier such as FOL-001."
+        },
+        "clientName": {
+          "type": "string",
+          "description": "Client or company name."
+        },
+        "clientEmail": {
+          "type": "string",
+          "description": "Client billing email."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["DRAFT", "SENT", "PAID", "OVERDUE"],
+          "description": "Current invoice lifecycle status."
+        },
+        "issueDateMillis": {
+          "type": "integer",
+          "description": "Issue date in UTC epoch milliseconds."
+        },
+        "dueDateMillis": {
+          "type": "integer",
+          "description": "Due date in UTC epoch milliseconds."
+        },
+        "taxRatePct": {
+          "type": "integer",
+          "description": "Sales or VAT rate percentage applied to subtotal (0-50)."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Payment instructions or invoice notes."
+        },
+        "lineItems": {
+          "type": "array",
+          "description": "Bounded list (1-25) of itemized billing rows."
+        },
+        "subtotalCents": {
+          "type": "integer",
+          "description": "Sum of line items in integer cents."
+        },
+        "taxCents": {
+          "type": "integer",
+          "description": "Computed tax amount in integer cents."
+        },
+        "totalCents": {
+          "type": "integer",
+          "description": "Subtotal plus tax in integer cents."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "invoiceNumber",
+        "clientName",
+        "clientEmail",
+        "status",
+        "issueDateMillis",
+        "dueDateMillis",
+        "taxRatePct",
+        "notes",
+        "lineItems",
+        "subtotalCents",
+        "taxCents",
+        "totalCents",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Deductible business expense and receipt record.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated owner UID."
+        },
+        "merchant": {
+          "type": "string",
+          "description": "Vendor or merchant name."
+        },
+        "category": {
+          "type": "string",
+          "enum": ["EQUIPMENT", "SOFTWARE", "TRAVEL", "STUDIO", "MEALS", "CONTRACTORS", "OTHER"],
+          "description": "Freelance expense category."
+        },
+        "amountCents": {
+          "type": "integer",
+          "description": "Expense total in integer cents."
+        },
+        "dateMillis": {
+          "type": "integer",
+          "description": "Transaction date in UTC epoch milliseconds."
+        },
+        "deductible": {
+          "type": "boolean",
+          "description": "Whether the expense is tax-deductible."
+        },
+        "receiptLocalPath": {
+          "type": "string",
+          "description": "Local receipt file name stored inside app-private receipts directory."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional expense memo."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "merchant",
+        "category",
+        "amountCents",
+        "dateMillis",
+        "deductible",
+        "receiptLocalPath",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TaxPayment": {
+      "title": "TaxPayment",
+      "description": "Quarterly estimated tax payment settlement record.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated owner UID."
+        },
+        "taxYear": {
+          "type": "integer",
+          "description": "Calendar tax year."
+        },
+        "quarter": {
+          "type": "integer",
+          "description": "Quarter index 1 through 4."
+        },
+        "paidAmountCents": {
+          "type": "integer",
+          "description": "Amount remitted for this quarter in integer cents."
+        },
+        "paidDateMillis": {
+          "type": "integer",
+          "description": "Settlement timestamp in UTC epoch milliseconds."
+        },
+        "settled": {
+          "type": "boolean",
+          "description": "Whether the quarterly estimated tax payment is settled."
+        },
+        "notes": {
+          "type": "string",
+          "description": "Confirmation number or payment note."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "taxYear",
+        "quarter",
+        "paidAmountCents",
+        "paidDateMillis",
+        "settled",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/profile/{profileDocId}": {
+      "schema": { "$ref": "#/entities/TaxSettings" },
+      "description": "Per-user business profile and tax configuration (settings document)."
+    },
+    "/users/{userId}/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/Invoice" },
+      "description": "User-owned itemized freelance invoices."
+    },
+    "/users/{userId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/Expense" },
+      "description": "User-owned deductible business expenses."
+    },
+    "/users/{userId}/taxPayments/{quarterId}": {
+      "schema": { "$ref": "#/entities/TaxPayment" },
+      "description": "User-owned quarterly estimated tax settlement records."
+    }
+  }
+}
