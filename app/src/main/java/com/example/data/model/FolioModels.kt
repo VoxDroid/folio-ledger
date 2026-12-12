@@ -33,6 +33,18 @@ enum class ExpenseCategory(val label: String) {
     }
 }
 
+enum class RecurringCadence(val label: String, val shortLabel: String) {
+    WEEKLY("Weekly", "Weekly"),
+    BIWEEKLY("Every 2 Weeks", "Biweekly"),
+    MONTHLY("Monthly", "Monthly"),
+    QUARTERLY("Quarterly", "Quarterly");
+
+    companion object {
+        fun fromRaw(raw: String?): RecurringCadence =
+            entries.firstOrNull { it.name == raw } ?: MONTHLY
+    }
+}
+
 @Keep
 @IgnoreExtraProperties
 data class TaxSettings(
@@ -46,6 +58,24 @@ data class TaxSettings(
     val includeSelfEmploymentTax: Boolean = true,
     val invoicePrefix: String = "FOL",
     val nextInvoiceNumber: Long = 101L,
+    val defaultHourlyRateCents: Long = 15000L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class Client(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val name: String = "",
+    val email: String = "",
+    val company: String = "",
+    val phone: String = "",
+    val address: String = "",
+    val defaultHourlyRateCents: Long = 15000L,
+    val notes: String = "",
+    val archived: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -58,7 +88,12 @@ data class InvoiceLineItem(
     val unitPriceCents: Long = 0L
 ) {
     val lineTotalCents: Long
-        get() = quantity.coerceAtLeast(0L) * unitPriceCents.coerceAtLeast(0L)
+        get() {
+            val q = quantity.coerceAtLeast(0L)
+            val u = unitPriceCents.coerceAtLeast(0L)
+            if (q == 0L || u == 0L) return 0L
+            return if (q > Long.MAX_VALUE / u) Long.MAX_VALUE else q * u
+        }
 }
 
 @Keep
@@ -66,6 +101,7 @@ data class InvoiceLineItem(
 data class Invoice(
     @DocumentId val id: String = "",
     val userId: String = "",
+    val clientId: String = "",
     val invoiceNumber: String = "",
     val clientName: String = "",
     val clientEmail: String = "",
@@ -78,12 +114,61 @@ data class Invoice(
     val subtotalCents: Long = 0L,
     val taxCents: Long = 0L,
     val totalCents: Long = 0L,
+    val reminderCount: Long = 0L,
+    val lastReminderSentMillis: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     val invoiceStatus: InvoiceStatus
         get() = InvoiceStatus.fromRaw(status)
 }
+
+@Keep
+@IgnoreExtraProperties
+data class RecurringTemplate(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val title: String = "",
+    val clientId: String = "",
+    val clientName: String = "",
+    val clientEmail: String = "",
+    val cadence: String = RecurringCadence.MONTHLY.name,
+    val nextIssueDateMillis: Long = 0L,
+    val dueInDays: Long = 14L,
+    val taxRatePct: Long = 0L,
+    val notes: String = "",
+    val lineItems: List<InvoiceLineItem> = emptyList(),
+    val subtotalCents: Long = 0L,
+    val taxCents: Long = 0L,
+    val totalCents: Long = 0L,
+    val active: Boolean = true,
+    val lastIssuedMillis: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val recurringCadence: RecurringCadence
+        get() = RecurringCadence.fromRaw(cadence)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class TimeEntry(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val clientId: String = "",
+    val clientName: String = "",
+    val projectName: String = "",
+    val description: String = "",
+    val startedAtMillis: Long = 0L,
+    val endedAtMillis: Long = 0L,
+    val durationSeconds: Long = 0L,
+    val hourlyRateCents: Long = 0L,
+    val billableCents: Long = 0L,
+    val billed: Boolean = false,
+    val invoiceId: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
 
 @Keep
 @IgnoreExtraProperties

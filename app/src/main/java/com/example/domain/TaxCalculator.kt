@@ -1,18 +1,22 @@
 package com.example.domain
 
+import com.example.data.model.Client
 import com.example.data.model.Expense
 import com.example.data.model.ExpenseCategory
 import com.example.data.model.Invoice
 import com.example.data.model.InvoiceLineItem
 import com.example.data.model.InvoiceStatus
+import com.example.data.model.RecurringCadence
 import com.example.data.model.TaxPayment
 import com.example.data.model.TaxSettings
+import com.example.data.model.TimeEntry
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Currency
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToLong
 
 data class InvoiceTotals(
@@ -33,10 +37,16 @@ data class QuarterTaxStatus(
 )
 
 data class ClientBillingSummary(
+    val clientId: String,
     val clientName: String,
+    val clientEmail: String,
+    val company: String,
+    val defaultHourlyRateCents: Long,
     val totalBilledCents: Long,
     val paidCents: Long,
     val outstandingCents: Long,
+    val unbilledSeconds: Long,
+    val unbilledCents: Long,
     val invoiceCount: Int
 )
 
@@ -62,21 +72,94 @@ data class TaxVaultSummary(
 )
 
 object TaxCalculator {
+    const val MAX_MONETARY_CENTS = 10_000_000_000L
     private const val SELF_EMPLOYMENT_NET_EARNINGS_FACTOR = 0.9235
     private const val SELF_EMPLOYMENT_RATE = 0.153
+    private const val MILLIS_PER_DAY = 86_400_000L
+
+    private fun saturatingAdd(a: Long, b: Long): Long {
+        if (b > 0L && a > Long.MAX_VALUE - b) return Long.MAX_VALUE
+        if (b < 0L && a < Long.MIN_VALUE - b) return Long.MIN_VALUE
+        return a + b
+    }
 
     fun computeInvoiceTotals(
         lineItems: List<InvoiceLineItem>,
         taxRatePct: Long
     ): InvoiceTotals {
-        val subtotal = lineItems.sumOf { it.lineTotalCents }
+        var subtotal = 0L
+        for (item in lineItems) {
+            subtotal = saturatingAdd(subtotal, item.lineTotalCents.coerceAtLeast(0L))
+        }
         val clampedRate = taxRatePct.coerceIn(0L, 50L)
-        val tax = ((subtotal * clampedRate) / 100.0).roundToLong()
+        val tax = ((subtotal.toDouble() * clampedRate.toDouble()) / 100.0).roundToLong()
+            .coerceAtLeast(0L)
+        val total = saturatingAdd(subtotal, tax)
         return InvoiceTotals(
             subtotalCents = subtotal,
             taxCents = tax,
-            totalCents = subtotal + tax
+            totalCents = total
         )
+    }
+
+    fun computeBillableCents(durationSeconds: Long, hourlyRateCents: Long): Long {
+        val safeSeconds = durationSeconds.coerceAtLeast(0L)
+        val safeRate = hourlyRateCents.coerceAtLeast(0L)
+        if (safeSeconds == 0L || safeRate == 0L) return 0L
+        val raw = (safeSeconds.toDouble() / 3600.0) * safeRate.toDouble()
+        if (!raw.isFinite() || raw < 0.0) return 0L
+        return raw.roundToLong().coerceIn(0L, MAX_MONETARY_CENTS)
+    }
+
+    fun convertTimeEntriesToLineItems(
+        entries: List<TimeEntry>,
+        currencyCode: String = "USD"
+    ): List<InvoiceLineItem> {
+        return entries
+            .filter { it.durationSeconds > 0L }
+            .take(25)
+            .map { entry ->
+                val durationLabel = Formatters.formatCompactDuration(entry.durationSeconds)
+                val rateLabel = Formatters.formatCents(entry.hourlyRateCents, currencyCode)
+                val detail = entry.description.trim()
+                val title = buildString {
+                    append(entry.projectName.ifBlank { "Studio Session" })
+                    if (detail.isNotEmpty()) {
+                        append(" — ")
+                        append(detail)
+                    }
+                    append(" (")
+                    append(durationLabel)
+                    if (entry.hourlyRateCents > 0L) {
+                        append(" @ ")
+                        append(rateLabel)
+                        append("/hr")
+                    }
+                    append(")")
+                }.take(160)
+                val amount = if (entry.billableCents > 0L) {
+                    entry.billableCents
+                } else {
+                    computeBillableCents(entry.durationSeconds, entry.hourlyRateCents)
+                }
+                InvoiceLineItem(
+                    description = title,
+                    quantity = 1L,
+                    unitPriceCents = amount
+                )
+            }
+    }
+
+    fun advanceRecurringDate(fromMillis: Long, cadence: RecurringCadence): Long {
+        val base = if (fromMillis > 0L) fromMillis else System.currentTimeMillis()
+        val cal = Calendar.getInstance().apply { timeInMillis = base }
+        when (cadence) {
+            RecurringCadence.WEEKLY -> cal.add(Calendar.DAY_OF_YEAR, 7)
+            RecurringCadence.BIWEEKLY -> cal.add(Calendar.DAY_OF_YEAR, 14)
+            RecurringCadence.MONTHLY -> cal.add(Calendar.MONTH, 1)
+            RecurringCadence.QUARTERLY -> cal.add(Calendar.MONTH, 3)
+        }
+        return cal.timeInMillis
     }
 
     fun isInvoiceEffectivelyOverdue(
@@ -87,6 +170,38 @@ object TaxCalculator {
             (invoice.invoiceStatus == InvoiceStatus.SENT &&
                 invoice.dueDateMillis > 0L &&
                 invoice.dueDateMillis < nowMillis)
+    }
+
+    fun computeReminderCandidates(
+        invoices: List<Invoice>,
+        nowMillis: Long = System.currentTimeMillis(),
+        upcomingWindowDays: Int = 5
+    ): List<Invoice> {
+        val windowEnd = nowMillis + upcomingWindowDays * MILLIS_PER_DAY
+        return invoices
+            .filter { inv ->
+                val status = inv.invoiceStatus
+                (status == InvoiceStatus.OVERDUE) ||
+                    (status == InvoiceStatus.SENT && inv.dueDateMillis > 0L && inv.dueDateMillis <= windowEnd)
+            }
+            .sortedBy { it.dueDateMillis }
+    }
+
+    fun buildReminderMessage(
+        invoice: Invoice,
+        studioName: String,
+        currencyCode: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): String {
+        val amount = Formatters.formatCents(invoice.totalCents, currencyCode)
+        val dueDate = Formatters.formatDate(invoice.dueDateMillis)
+        val sender = studioName.ifBlank { "Studio" }
+        val overdue = isInvoiceEffectivelyOverdue(invoice, nowMillis)
+        return if (overdue) {
+            "Hi ${invoice.clientName},\n\nFriendly follow-up regarding invoice ${invoice.invoiceNumber} for $amount, which was due on $dueDate. Please let me know if you need the PDF resent or have any questions.\n\nWarmly,\n$sender"
+        } else {
+            "Hi ${invoice.clientName},\n\nQuick reminder that invoice ${invoice.invoiceNumber} for $amount is coming due on $dueDate. Thank you as always!\n\nWarmly,\n$sender"
+        }
     }
 
     fun yearOfMillis(millis: Long): Int? {
@@ -106,24 +221,87 @@ object TaxCalculator {
         return years.toList().sortedDescending()
     }
 
-    fun computeClientSummaries(invoices: List<Invoice>): List<ClientBillingSummary> {
-        return invoices
-            .filter { it.invoiceStatus != InvoiceStatus.DRAFT && it.clientName.isNotBlank() }
+    fun computeClientSummaries(
+        invoices: List<Invoice>,
+        clients: List<Client> = emptyList(),
+        timeEntries: List<TimeEntry> = emptyList()
+    ): List<ClientBillingSummary> {
+        val summaries = mutableListOf<ClientBillingSummary>()
+        val matchedInvoiceIds = mutableSetOf<String>()
+        val matchedTimeIds = mutableSetOf<String>()
+
+        for (client in clients.filter { !it.archived }) {
+            val clientInvoices = invoices.filter { inv ->
+                inv.invoiceStatus != InvoiceStatus.DRAFT && (
+                    (inv.clientId.isNotBlank() && inv.clientId == client.id) ||
+                        (inv.clientId.isBlank() && inv.clientName.equals(client.name, ignoreCase = true))
+                    )
+            }
+            clientInvoices.forEach { matchedInvoiceIds.add(it.id) }
+
+            val unbilledLogs = timeEntries.filter { entry ->
+                !entry.billed && (
+                    (entry.clientId.isNotBlank() && entry.clientId == client.id) ||
+                        (entry.clientId.isBlank() && entry.clientName.equals(client.name, ignoreCase = true))
+                    )
+            }
+            unbilledLogs.forEach { matchedTimeIds.add(it.id) }
+
+            val paid = clientInvoices.filter { it.invoiceStatus == InvoiceStatus.PAID }.sumOf { it.totalCents }
+            val outstanding = clientInvoices.filter {
+                it.invoiceStatus == InvoiceStatus.SENT || it.invoiceStatus == InvoiceStatus.OVERDUE
+            }.sumOf { it.totalCents }
+
+            summaries.add(
+                ClientBillingSummary(
+                    clientId = client.id,
+                    clientName = client.name,
+                    clientEmail = client.email,
+                    company = client.company,
+                    defaultHourlyRateCents = client.defaultHourlyRateCents,
+                    totalBilledCents = paid + outstanding,
+                    paidCents = paid,
+                    outstandingCents = outstanding,
+                    unbilledSeconds = unbilledLogs.sumOf { it.durationSeconds },
+                    unbilledCents = unbilledLogs.sumOf { it.billableCents },
+                    invoiceCount = clientInvoices.size
+                )
+            )
+        }
+
+        // Also include ad-hoc clients that appear on invoices but aren't saved in the directory yet
+        invoices
+            .filter { it.invoiceStatus != InvoiceStatus.DRAFT && it.clientName.isNotBlank() && it.id !in matchedInvoiceIds }
             .groupBy { it.clientName.trim() }
-            .map { (client, list) ->
+            .forEach { (clientName, list) ->
                 val paid = list.filter { it.invoiceStatus == InvoiceStatus.PAID }.sumOf { it.totalCents }
                 val outstanding = list.filter {
                     it.invoiceStatus == InvoiceStatus.SENT || it.invoiceStatus == InvoiceStatus.OVERDUE
                 }.sumOf { it.totalCents }
-                ClientBillingSummary(
-                    clientName = client,
-                    totalBilledCents = paid + outstanding,
-                    paidCents = paid,
-                    outstandingCents = outstanding,
-                    invoiceCount = list.size
+                val unbilledLogs = timeEntries.filter {
+                    !it.billed && it.id !in matchedTimeIds && it.clientName.equals(clientName, ignoreCase = true)
+                }
+                summaries.add(
+                    ClientBillingSummary(
+                        clientId = "",
+                        clientName = clientName,
+                        clientEmail = list.firstOrNull { it.clientEmail.isNotBlank() }?.clientEmail.orEmpty(),
+                        company = "",
+                        defaultHourlyRateCents = 0L,
+                        totalBilledCents = paid + outstanding,
+                        paidCents = paid,
+                        outstandingCents = outstanding,
+                        unbilledSeconds = unbilledLogs.sumOf { it.durationSeconds },
+                        unbilledCents = unbilledLogs.sumOf { it.billableCents },
+                        invoiceCount = list.size
+                    )
                 )
             }
-            .sortedByDescending { it.totalBilledCents }
+
+        return summaries.sortedWith(
+            compareByDescending<ClientBillingSummary> { it.totalBilledCents + it.unbilledCents }
+                .thenBy { it.clientName.lowercase(Locale.US) }
+        )
     }
 
     fun computeSummary(
@@ -133,20 +311,19 @@ object TaxCalculator {
         settings: TaxSettings,
         currentYear: Int = Calendar.getInstance().get(Calendar.YEAR),
         currentMonthZeroBased: Int = Calendar.getInstance().get(Calendar.MONTH),
-        filterByYear: Boolean = false
+        filterByYear: Boolean = false,
+        nowMillis: Long = System.currentTimeMillis()
     ): TaxVaultSummary {
         val scopedInvoices = if (filterByYear) {
             invoices.filter { inv ->
-                val y = yearOfMillis(inv.issueDateMillis)
-                y == null || y == currentYear
+                yearOfMillis(inv.issueDateMillis) == currentYear
             }
         } else {
             invoices
         }
         val scopedExpenses = if (filterByYear) {
             expenses.filter { exp ->
-                val y = yearOfMillis(exp.dateMillis)
-                y == null || y == currentYear
+                yearOfMillis(exp.dateMillis) == currentYear
             }
         } else {
             expenses
@@ -157,11 +334,12 @@ object TaxCalculator {
         var overdue = 0L
 
         for (inv in scopedInvoices) {
-            when (inv.invoiceStatus) {
-                InvoiceStatus.PAID -> grossPaid += inv.totalCents
-                InvoiceStatus.SENT -> outstandingSent += inv.totalCents
-                InvoiceStatus.OVERDUE -> overdue += inv.totalCents
-                InvoiceStatus.DRAFT -> Unit
+            val safeTotal = inv.totalCents.coerceAtLeast(0L)
+            when {
+                inv.invoiceStatus == InvoiceStatus.PAID -> grossPaid = saturatingAdd(grossPaid, safeTotal)
+                isInvoiceEffectivelyOverdue(inv, nowMillis) -> overdue = saturatingAdd(overdue, safeTotal)
+                inv.invoiceStatus == InvoiceStatus.SENT -> outstandingSent = saturatingAdd(outstandingSent, safeTotal)
+                else -> Unit
             }
         }
 
@@ -285,11 +463,52 @@ object Formatters {
         return "$cleanPrefix-${number.toString().padStart(3, '0')}"
     }
 
+    fun formatDurationClock(totalSeconds: Long): String {
+        val clamped = totalSeconds.coerceAtLeast(0L)
+        val hours = clamped / 3600L
+        val minutes = (clamped % 3600L) / 60L
+        val seconds = clamped % 60L
+        return String.format(Locale.US, "%02d:%02d:%02d", hours, minutes, seconds)
+    }
+
+    fun formatCompactDuration(totalSeconds: Long): String {
+        val clamped = totalSeconds.coerceAtLeast(0L)
+        val hours = clamped / 3600L
+        val minutes = (clamped % 3600L) / 60L
+        return when {
+            hours > 0L && minutes > 0L -> "${hours}h ${minutes}m"
+            hours > 0L -> "${hours}h"
+            minutes > 0L -> "${minutes}m"
+            else -> "${clamped}s"
+        }
+    }
+
+    fun formatRelativeDue(dueMillis: Long, nowMillis: Long = System.currentTimeMillis()): String {
+        if (dueMillis <= 0L) return "No due date"
+        val diffDays = ((dueMillis - nowMillis) / 86_400_000.0).roundToLong()
+        return when {
+            diffDays < 0L -> "${abs(diffDays)}d overdue"
+            diffDays == 0L -> "Due today"
+            diffDays == 1L -> "Due tomorrow"
+            else -> "Due in ${diffDays}d"
+        }
+    }
+
+    fun formatRelativePast(millis: Long, nowMillis: Long = System.currentTimeMillis()): String {
+        if (millis <= 0L) return "Never"
+        val diffDays = ((nowMillis - millis) / 86_400_000.0).roundToLong()
+        return when {
+            diffDays <= 0L -> "Today"
+            diffDays == 1L -> "Yesterday"
+            else -> "${diffDays}d ago"
+        }
+    }
+
     fun parseDollarsToCents(input: String): Long? {
         val cleaned = input.trim().replace(",", "").replace("$", "")
         if (cleaned.isEmpty()) return null
         val value = cleaned.toDoubleOrNull() ?: return null
-        if (value < 0.0 || value > 100_000_000.0) return null
+        if (!value.isFinite() || value < 0.0 || value > 100_000_000.0) return null
         return (value * 100.0).roundToLong()
     }
 

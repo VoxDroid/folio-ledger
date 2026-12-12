@@ -28,6 +28,14 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function isValidLineItems(items) {
+      return items is list && items.size() >= 1 && items.size() <= 25 &&
+        items[0] is map &&
+        items[0].description is string && items[0].description.size() >= 1 && items[0].description.size() <= 160 &&
+        items[0].quantity is int && items[0].quantity >= 1 && items[0].quantity <= 100000 &&
+        items[0].unitPriceCents is int && items[0].unitPriceCents >= 0 && items[0].unitPriceCents <= 10000000000;
+    }
+
     function isValidTaxSettings(data, userId) {
       return data.userId == userId &&
         data.businessName is string && data.businessName.size() <= 100 &&
@@ -38,12 +46,28 @@ service cloud.firestore {
         data.includeSelfEmploymentTax is bool &&
         data.invoicePrefix is string && data.invoicePrefix.size() >= 1 && data.invoicePrefix.size() <= 10 &&
         data.nextInvoiceNumber is int && data.nextInvoiceNumber >= 1 && data.nextInvoiceNumber <= 999999 &&
+        (!('defaultHourlyRateCents' in data) || (data.defaultHourlyRateCents is int && data.defaultHourlyRateCents >= 0 && data.defaultHourlyRateCents <= 100000000)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidClient(data, userId) {
+      return data.userId == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.email is string && data.email.size() <= 120 &&
+        data.company is string && data.company.size() <= 120 &&
+        data.phone is string && data.phone.size() <= 40 &&
+        data.address is string && data.address.size() <= 240 &&
+        data.defaultHourlyRateCents is int && data.defaultHourlyRateCents >= 0 && data.defaultHourlyRateCents <= 100000000 &&
+        data.notes is string && data.notes.size() <= 500 &&
+        data.archived is bool &&
         data.createdAt is timestamp && data.createdAt <= request.time &&
         data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
     function isValidInvoice(data, userId) {
       return data.userId == userId &&
+        (!('clientId' in data) || (data.clientId is string && data.clientId.size() <= 128)) &&
         data.invoiceNumber is string && data.invoiceNumber.size() >= 1 && data.invoiceNumber.size() <= 32 &&
         data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 120 &&
         data.clientEmail is string && data.clientEmail.size() <= 120 &&
@@ -52,14 +76,50 @@ service cloud.firestore {
         data.dueDateMillis is int && data.dueDateMillis > 0 &&
         data.taxRatePct is int && data.taxRatePct >= 0 && data.taxRatePct <= 50 &&
         data.notes is string && data.notes.size() <= 500 &&
-        data.lineItems is list && data.lineItems.size() >= 1 && data.lineItems.size() <= 25 &&
-        data.lineItems[0] is map &&
-        data.lineItems[0].description is string && data.lineItems[0].description.size() >= 1 && data.lineItems[0].description.size() <= 160 &&
-        data.lineItems[0].quantity is int && data.lineItems[0].quantity >= 1 && data.lineItems[0].quantity <= 100000 &&
-        data.lineItems[0].unitPriceCents is int && data.lineItems[0].unitPriceCents >= 0 && data.lineItems[0].unitPriceCents <= 10000000000 &&
+        isValidLineItems(data.lineItems) &&
         data.subtotalCents is int && data.subtotalCents >= 0 && data.subtotalCents <= 10000000000 &&
         data.taxCents is int && data.taxCents >= 0 && data.taxCents <= 10000000000 &&
         data.totalCents is int && data.totalCents >= 0 && data.totalCents <= 10000000000 &&
+        (!('reminderCount' in data) || (data.reminderCount is int && data.reminderCount >= 0 && data.reminderCount <= 1000)) &&
+        (!('lastReminderSentMillis' in data) || (data.lastReminderSentMillis is int && data.lastReminderSentMillis >= 0)) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidRecurringTemplate(data, userId) {
+      return data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+        data.clientId is string && data.clientId.size() <= 128 &&
+        data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 120 &&
+        data.clientEmail is string && data.clientEmail.size() <= 120 &&
+        data.cadence in ['WEEKLY', 'BIWEEKLY', 'MONTHLY', 'QUARTERLY'] &&
+        data.nextIssueDateMillis is int && data.nextIssueDateMillis > 0 &&
+        data.dueInDays is int && data.dueInDays >= 0 && data.dueInDays <= 180 &&
+        data.taxRatePct is int && data.taxRatePct >= 0 && data.taxRatePct <= 50 &&
+        data.notes is string && data.notes.size() <= 500 &&
+        isValidLineItems(data.lineItems) &&
+        data.subtotalCents is int && data.subtotalCents >= 0 && data.subtotalCents <= 10000000000 &&
+        data.taxCents is int && data.taxCents >= 0 && data.taxCents <= 10000000000 &&
+        data.totalCents is int && data.totalCents >= 0 && data.totalCents <= 10000000000 &&
+        data.active is bool &&
+        data.lastIssuedMillis is int && data.lastIssuedMillis >= 0 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTimeEntry(data, userId) {
+      return data.userId == userId &&
+        data.clientId is string && data.clientId.size() <= 128 &&
+        data.clientName is string && data.clientName.size() <= 120 &&
+        data.projectName is string && data.projectName.size() >= 1 && data.projectName.size() <= 120 &&
+        data.description is string && data.description.size() <= 240 &&
+        data.startedAtMillis is int && data.startedAtMillis > 0 &&
+        data.endedAtMillis is int && data.endedAtMillis >= 0 &&
+        data.durationSeconds is int && data.durationSeconds >= 1 && data.durationSeconds <= 864000 &&
+        data.hourlyRateCents is int && data.hourlyRateCents >= 0 && data.hourlyRateCents <= 100000000 &&
+        data.billableCents is int && data.billableCents >= 0 && data.billableCents <= 10000000000 &&
+        data.billed is bool &&
+        data.invoiceId is string && data.invoiceId.size() <= 128 &&
         data.createdAt is timestamp && data.createdAt <= request.time &&
         data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
@@ -105,7 +165,8 @@ service cloud.firestore {
           incoming().keys().hasOnly([
             'userId', 'businessName', 'businessEmail', 'businessAddress',
             'currencyCode', 'effectiveTaxRatePct', 'includeSelfEmploymentTax',
-            'invoicePrefix', 'nextInvoiceNumber', 'createdAt', 'updatedAt'
+            'invoicePrefix', 'nextInvoiceNumber', 'defaultHourlyRateCents',
+            'createdAt', 'updatedAt'
           ]) &&
           isValidTaxSettings(incoming(), userId);
 
@@ -118,7 +179,7 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly([
               'businessName', 'businessEmail', 'businessAddress',
               'currencyCode', 'effectiveTaxRatePct', 'includeSelfEmploymentTax',
-              'invoicePrefix', 'updatedAt'
+              'invoicePrefix', 'defaultHourlyRateCents', 'updatedAt'
             ]) ||
             incoming().diff(existing()).affectedKeys().hasOnly([
               'nextInvoiceNumber', 'updatedAt'
@@ -126,6 +187,35 @@ service cloud.firestore {
           );
 
         allow delete: if false;
+      }
+
+      match /clients/{clientId} {
+        allow get: if isOwner(userId) && isValidId(clientId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(clientId) &&
+          incoming().keys().hasAll([
+            'userId', 'name', 'email', 'company', 'phone', 'address',
+            'defaultHourlyRateCents', 'notes', 'archived', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'name', 'email', 'company', 'phone', 'address',
+            'defaultHourlyRateCents', 'notes', 'archived', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidClient(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(clientId) &&
+          isValidClient(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'email', 'company', 'phone', 'address',
+            'defaultHourlyRateCents', 'notes', 'archived', 'updatedAt'
+          ]);
+
+        allow delete: if isOwner(userId) && isValidId(clientId);
       }
 
       match /invoices/{invoiceId} {
@@ -140,9 +230,10 @@ service cloud.firestore {
             'subtotalCents', 'taxCents', 'totalCents', 'createdAt', 'updatedAt'
           ]) &&
           incoming().keys().hasOnly([
-            'userId', 'invoiceNumber', 'clientName', 'clientEmail', 'status',
+            'userId', 'clientId', 'invoiceNumber', 'clientName', 'clientEmail', 'status',
             'issueDateMillis', 'dueDateMillis', 'taxRatePct', 'notes', 'lineItems',
-            'subtotalCents', 'taxCents', 'totalCents', 'createdAt', 'updatedAt'
+            'subtotalCents', 'taxCents', 'totalCents', 'reminderCount',
+            'lastReminderSentMillis', 'createdAt', 'updatedAt'
           ]) &&
           isValidInvoice(incoming(), userId);
 
@@ -153,14 +244,88 @@ service cloud.firestore {
           incoming().createdAt == existing().createdAt &&
           (
             incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['reminderCount', 'lastReminderSentMillis', 'updatedAt']) ||
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'invoiceNumber', 'clientName', 'clientEmail', 'status',
+              'clientId', 'invoiceNumber', 'clientName', 'clientEmail', 'status',
               'issueDateMillis', 'dueDateMillis', 'taxRatePct', 'notes',
               'lineItems', 'subtotalCents', 'taxCents', 'totalCents', 'updatedAt'
             ])
           );
 
         allow delete: if isOwner(userId) && isValidId(invoiceId);
+      }
+
+      match /recurringTemplates/{templateId} {
+        allow get: if isOwner(userId) && isValidId(templateId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(templateId) &&
+          incoming().keys().hasAll([
+            'userId', 'title', 'clientId', 'clientName', 'clientEmail', 'cadence',
+            'nextIssueDateMillis', 'dueInDays', 'taxRatePct', 'notes', 'lineItems',
+            'subtotalCents', 'taxCents', 'totalCents', 'active', 'lastIssuedMillis',
+            'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'title', 'clientId', 'clientName', 'clientEmail', 'cadence',
+            'nextIssueDateMillis', 'dueInDays', 'taxRatePct', 'notes', 'lineItems',
+            'subtotalCents', 'taxCents', 'totalCents', 'active', 'lastIssuedMillis',
+            'createdAt', 'updatedAt'
+          ]) &&
+          isValidRecurringTemplate(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(templateId) &&
+          isValidRecurringTemplate(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['active', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['nextIssueDateMillis', 'lastIssuedMillis', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'clientId', 'clientName', 'clientEmail', 'cadence',
+              'nextIssueDateMillis', 'dueInDays', 'taxRatePct', 'notes', 'lineItems',
+              'subtotalCents', 'taxCents', 'totalCents', 'active', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isOwner(userId) && isValidId(templateId);
+      }
+
+      match /timeEntries/{entryId} {
+        allow get: if isOwner(userId) && isValidId(entryId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+          isValidId(entryId) &&
+          incoming().keys().hasAll([
+            'userId', 'clientId', 'clientName', 'projectName', 'description',
+            'startedAtMillis', 'endedAtMillis', 'durationSeconds', 'hourlyRateCents',
+            'billableCents', 'billed', 'invoiceId', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'clientId', 'clientName', 'projectName', 'description',
+            'startedAtMillis', 'endedAtMillis', 'durationSeconds', 'hourlyRateCents',
+            'billableCents', 'billed', 'invoiceId', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidTimeEntry(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+          isValidId(entryId) &&
+          isValidTimeEntry(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['billed', 'invoiceId', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'clientId', 'clientName', 'projectName', 'description',
+              'startedAtMillis', 'endedAtMillis', 'durationSeconds', 'hourlyRateCents',
+              'billableCents', 'billed', 'invoiceId', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isOwner(userId) && isValidId(entryId);
       }
 
       match /expenses/{expenseId} {

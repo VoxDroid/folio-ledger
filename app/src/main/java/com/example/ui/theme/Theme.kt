@@ -11,93 +11,105 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
 @Immutable
-data class FolioSemanticColors(
-    val accentRed: Color,
-    val accentRedSoft: Color,
-    val positiveGreen: Color,
-    val positiveGreenSoft: Color,
-    val warningAmber: Color,
-    val warningAmberSoft: Color,
+data class FolioExtendedColors(
+    val forest: Color,
+    val forestSoft: Color,
+    val terracotta: Color,
+    val terracottaSoft: Color,
+    val ochre: Color,
+    val ochreSoft: Color,
     val hairlineRule: Color,
-    val ledgerTint: Color
+    val ruleStrong: Color,
+    val heroSurface: Color,
+    val heroGlow: Color,
+    val heroOnSurface: Color,
+    val heroMuted: Color
 )
 
-private val LightFolioSemantic = FolioSemanticColors(
-    accentRed = SignalVermilion,
-    accentRedSoft = SignalVermilionSoft,
-    positiveGreen = MintLedger,
-    positiveGreenSoft = MintLedgerSoft,
-    warningAmber = AmberDraft,
-    warningAmberSoft = AmberDraftSoft,
-    hairlineRule = HairlineRule,
-    ledgerTint = LedgerTint
+private val LightFolioExtended = FolioExtendedColors(
+    forest = AtelierForest,
+    forestSoft = AtelierForestWash,
+    terracotta = AtelierTerracotta,
+    terracottaSoft = AtelierTerracottaWash,
+    ochre = AtelierOchre,
+    ochreSoft = AtelierOchreWash,
+    hairlineRule = AtelierRule,
+    ruleStrong = AtelierRuleStrong,
+    heroSurface = AtelierForestDeep,
+    heroGlow = AtelierForestGlow,
+    heroOnSurface = Color(0xFFF6F2E8),
+    heroMuted = Color(0xFFAEC2B7)
 )
 
-private val DarkFolioSemantic = FolioSemanticColors(
-    accentRed = SignalVermilionDark,
-    accentRedSoft = SignalVermilionDarkSoft,
-    positiveGreen = MintLedgerDark,
-    positiveGreenSoft = MintLedgerDarkSoft,
-    warningAmber = AmberDraftDark,
-    warningAmberSoft = AmberDraftDarkSoft,
-    hairlineRule = DraftingRule,
-    ledgerTint = DraftingMuted
+private val DarkFolioExtended = FolioExtendedColors(
+    forest = AtelierDarkForest,
+    forestSoft = AtelierDarkForestWash,
+    terracotta = AtelierDarkTerracotta,
+    terracottaSoft = AtelierDarkTerracottaWash,
+    ochre = AtelierDarkOchre,
+    ochreSoft = AtelierDarkOchreWash,
+    hairlineRule = AtelierDarkRule,
+    ruleStrong = AtelierDarkRuleStrong,
+    heroSurface = AtelierDarkForestDeep,
+    heroGlow = AtelierDarkForestGlow,
+    heroOnSurface = Color(0xFFF2ECE0),
+    heroMuted = Color(0xFF9EB5A9)
 )
 
-val LocalFolioColors = staticCompositionLocalOf { LightFolioSemantic }
+val LocalFolioColors = staticCompositionLocalOf { LightFolioExtended }
 
 private val LightColorScheme = lightColorScheme(
-    primary = CarbonInk,
-    onPrimary = ArchivalPaper,
-    primaryContainer = LedgerTint,
-    onPrimaryContainer = CarbonInk,
-    secondary = SignalVermilion,
-    onSecondary = CrispCardStock,
-    secondaryContainer = SignalVermilionSoft,
-    onSecondaryContainer = SignalVermilion,
-    tertiary = MintLedger,
-    onTertiary = CrispCardStock,
-    tertiaryContainer = MintLedgerSoft,
-    onTertiaryContainer = MintLedger,
-    background = ArchivalPaper,
-    onBackground = CarbonInk,
-    surface = CrispCardStock,
-    onSurface = CarbonInk,
-    surfaceVariant = LedgerTint,
-    onSurfaceVariant = GraphiteInk,
-    outline = HairlineRule,
-    outlineVariant = HairlineRule,
-    error = SignalVermilion,
-    onError = CrispCardStock,
-    errorContainer = SignalVermilionSoft,
-    onErrorContainer = SignalVermilion
+    primary = AtelierInk,
+    onPrimary = AtelierPaper,
+    primaryContainer = AtelierLinen,
+    onPrimaryContainer = AtelierInk,
+    secondary = AtelierTerracotta,
+    onSecondary = Color(0xFFFFFBF8),
+    secondaryContainer = AtelierTerracottaWash,
+    onSecondaryContainer = AtelierTerracotta,
+    tertiary = AtelierForest,
+    onTertiary = Color(0xFFF7FBF9),
+    tertiaryContainer = AtelierForestWash,
+    onTertiaryContainer = AtelierForest,
+    background = AtelierPaper,
+    onBackground = AtelierInk,
+    surface = AtelierCard,
+    onSurface = AtelierInk,
+    surfaceVariant = AtelierLinen,
+    onSurfaceVariant = AtelierMuted,
+    outline = AtelierMuted,
+    outlineVariant = AtelierRule,
+    error = AtelierTerracotta,
+    onError = Color(0xFFFFFBF8),
+    errorContainer = AtelierTerracottaWash,
+    onErrorContainer = AtelierTerracotta
 )
 
 private val DarkColorScheme = darkColorScheme(
-    primary = BonePaper,
-    onPrimary = DraftingCharcoal,
-    primaryContainer = DraftingMuted,
-    onPrimaryContainer = BonePaper,
-    secondary = SignalVermilionDark,
-    onSecondary = BonePaper,
-    secondaryContainer = SignalVermilionDarkSoft,
-    onSecondaryContainer = SignalVermilionDark,
-    tertiary = MintLedgerDark,
-    onTertiary = DraftingCharcoal,
-    tertiaryContainer = MintLedgerDarkSoft,
-    onTertiaryContainer = MintLedgerDark,
-    background = DraftingCharcoal,
-    onBackground = BonePaper,
-    surface = DraftingCard,
-    onSurface = BonePaper,
-    surfaceVariant = DraftingMuted,
-    onSurfaceVariant = WarmSlate,
-    outline = DraftingRule,
-    outlineVariant = DraftingRule,
-    error = SignalVermilionDark,
-    onError = BonePaper,
-    errorContainer = SignalVermilionDarkSoft,
-    onErrorContainer = SignalVermilionDark
+    primary = AtelierDarkInk,
+    onPrimary = AtelierDarkCanvas,
+    primaryContainer = AtelierDarkRecess,
+    onPrimaryContainer = AtelierDarkInk,
+    secondary = AtelierDarkTerracotta,
+    onSecondary = AtelierDarkCanvas,
+    secondaryContainer = AtelierDarkTerracottaWash,
+    onSecondaryContainer = AtelierDarkTerracotta,
+    tertiary = AtelierDarkForest,
+    onTertiary = AtelierDarkCanvas,
+    tertiaryContainer = AtelierDarkForestWash,
+    onTertiaryContainer = AtelierDarkForest,
+    background = AtelierDarkCanvas,
+    onBackground = AtelierDarkInk,
+    surface = AtelierDarkCard,
+    onSurface = AtelierDarkInk,
+    surfaceVariant = AtelierDarkRecess,
+    onSurfaceVariant = AtelierDarkMuted,
+    outline = AtelierDarkMuted,
+    outlineVariant = AtelierDarkRule,
+    error = AtelierDarkTerracotta,
+    onError = AtelierDarkCanvas,
+    errorContainer = AtelierDarkTerracottaWash,
+    onErrorContainer = AtelierDarkTerracotta
 )
 
 @Composable
@@ -106,9 +118,9 @@ fun FolioTheme(
     content: @Composable () -> Unit
 ) {
     val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
-    val semanticColors = if (darkTheme) DarkFolioSemantic else LightFolioSemantic
+    val extended = if (darkTheme) DarkFolioExtended else LightFolioExtended
 
-    CompositionLocalProvider(LocalFolioColors provides semanticColors) {
+    CompositionLocalProvider(LocalFolioColors provides extended) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = FolioTypography,

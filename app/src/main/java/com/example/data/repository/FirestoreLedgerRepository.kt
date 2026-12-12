@@ -2,13 +2,17 @@ package com.example.data.repository
 
 import android.content.Context
 import com.example.R
+import com.example.data.model.Client
 import com.example.data.model.Expense
 import com.example.data.model.ExpenseCategory
 import com.example.data.model.Invoice
 import com.example.data.model.InvoiceLineItem
 import com.example.data.model.InvoiceStatus
+import com.example.data.model.RecurringCadence
+import com.example.data.model.RecurringTemplate
 import com.example.data.model.TaxPayment
 import com.example.data.model.TaxSettings
+import com.example.data.model.TimeEntry
 import com.example.data.remote.OperationType
 import com.example.data.remote.handleFirestoreError
 import com.example.domain.TaxCalculator
@@ -68,6 +72,26 @@ class FirestoreLedgerRepository(
         )
     }
 
+    override fun observeClients(userId: String): Flow<List<Client>> = flow {
+        validateOwner(userId)
+        val path = "users/$userId/clients"
+        emitAll(
+            db.collection("users").document(userId)
+                .collection("clients")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        Client::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedBy { it.name.lowercase() }
+                }
+                .catch { error ->
+                    logStreamError(error, OperationType.LIST, path, userId)
+                    throw error
+                }
+        )
+    }
+
     override fun observeInvoices(userId: String): Flow<List<Invoice>> = flow {
         validateOwner(userId)
         val path = "users/$userId/invoices"
@@ -80,6 +104,46 @@ class FirestoreLedgerRepository(
                         Invoice::class.java,
                         DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
                     ).sortedByDescending { it.issueDateMillis }
+                }
+                .catch { error ->
+                    logStreamError(error, OperationType.LIST, path, userId)
+                    throw error
+                }
+        )
+    }
+
+    override fun observeRecurringTemplates(userId: String): Flow<List<RecurringTemplate>> = flow {
+        validateOwner(userId)
+        val path = "users/$userId/recurringTemplates"
+        emitAll(
+            db.collection("users").document(userId)
+                .collection("recurringTemplates")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        RecurringTemplate::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedWith(compareByDescending<RecurringTemplate> { it.active }.thenBy { it.nextIssueDateMillis })
+                }
+                .catch { error ->
+                    logStreamError(error, OperationType.LIST, path, userId)
+                    throw error
+                }
+        )
+    }
+
+    override fun observeTimeEntries(userId: String): Flow<List<TimeEntry>> = flow {
+        validateOwner(userId)
+        val path = "users/$userId/timeEntries"
+        emitAll(
+            db.collection("users").document(userId)
+                .collection("timeEntries")
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        TimeEntry::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    ).sortedByDescending { it.startedAtMillis }
                 }
                 .catch { error ->
                     logStreamError(error, OperationType.LIST, path, userId)
@@ -146,6 +210,7 @@ class FirestoreLedgerRepository(
                     "includeSelfEmploymentTax" to true,
                     "invoicePrefix" to "FOL",
                     "nextInvoiceNumber" to 101L,
+                    "defaultHourlyRateCents" to 15000L,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -168,15 +233,17 @@ class FirestoreLedgerRepository(
         currencyCode: String,
         effectiveTaxRatePct: Long,
         includeSelfEmploymentTax: Boolean,
-        invoicePrefix: String
+        invoicePrefix: String,
+        defaultHourlyRateCents: Long
     ): Result<Unit> {
         val docPath = "users/$userId/profile/settings"
         return try {
             validateOwner(userId)
             val cleanPrefix = invoicePrefix.trim().ifEmpty { "FOL" }.take(10)
-            val cleanCurrency = currencyCode.trim().uppercase().take(3).ifEmpty { "USD" }
-            require(cleanCurrency.length == 3) { "Currency code must be 3 letters." }
+            val cleanCurrency = currencyCode.trim().uppercase().filter { it.isLetter() }.take(3).ifEmpty { "USD" }
+            require(cleanCurrency.length == 3) { "Currency code must be 3 letters (e.g. USD)." }
             val clampedTax = effectiveTaxRatePct.coerceIn(0L, 60L)
+            val clampedRate = defaultHourlyRateCents.coerceIn(0L, 100_000_000L)
 
             val docRef = db.collection("users").document(userId)
                 .collection("profile").document("settings")
@@ -191,6 +258,7 @@ class FirestoreLedgerRepository(
                         "effectiveTaxRatePct" to clampedTax,
                         "includeSelfEmploymentTax" to includeSelfEmploymentTax,
                         "invoicePrefix" to cleanPrefix,
+                        "defaultHourlyRateCents" to clampedRate,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
@@ -206,6 +274,7 @@ class FirestoreLedgerRepository(
                         "includeSelfEmploymentTax" to includeSelfEmploymentTax,
                         "invoicePrefix" to cleanPrefix,
                         "nextInvoiceNumber" to 101L,
+                        "defaultHourlyRateCents" to clampedRate,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
@@ -220,9 +289,92 @@ class FirestoreLedgerRepository(
         }
     }
 
+    override suspend fun saveClient(
+        userId: String,
+        existingClientId: String?,
+        name: String,
+        email: String,
+        company: String,
+        phone: String,
+        address: String,
+        defaultHourlyRateCents: Long,
+        notes: String,
+        archived: Boolean
+    ): Result<String> {
+        var docPath = "users/$userId/clients"
+        return try {
+            validateOwner(userId)
+            val cleanName = name.trim().take(120)
+            require(cleanName.isNotEmpty()) { "Client name is required." }
+            val clampedRate = defaultHourlyRateCents.coerceIn(0L, 100_000_000L)
+
+            val colRef = db.collection("users").document(userId).collection("clients")
+            if (existingClientId.isNullOrBlank()) {
+                val docRef = colRef.document()
+                docPath = docRef.path
+                docRef.set(
+                    mapOf(
+                        "userId" to userId,
+                        "name" to cleanName,
+                        "email" to email.trim().take(120),
+                        "company" to company.trim().take(120),
+                        "phone" to phone.trim().take(40),
+                        "address" to address.trim().take(240),
+                        "defaultHourlyRateCents" to clampedRate,
+                        "notes" to notes.trim().take(500),
+                        "archived" to archived,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+                Result.success(docRef.id)
+            } else {
+                val docRef = colRef.document(existingClientId)
+                docPath = docRef.path
+                docRef.update(
+                    mapOf(
+                        "name" to cleanName,
+                        "email" to email.trim().take(120),
+                        "company" to company.trim().take(120),
+                        "phone" to phone.trim().take(40),
+                        "address" to address.trim().take(240),
+                        "defaultHourlyRateCents" to clampedRate,
+                        "notes" to notes.trim().take(500),
+                        "archived" to archived,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+                Result.success(existingClientId)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deleteClient(userId: String, clientId: String): Result<Unit> {
+        val docPath = "users/$userId/clients/$clientId"
+        return try {
+            validateOwner(userId)
+            require(clientId.isNotBlank()) { "Client ID is required." }
+            db.collection("users").document(userId)
+                .collection("clients").document(clientId)
+                .delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
     override suspend fun saveInvoice(
         userId: String,
         existingInvoiceId: String?,
+        clientId: String,
         invoiceNumber: String,
         clientName: String,
         clientEmail: String,
@@ -241,27 +393,15 @@ class FirestoreLedgerRepository(
             val cleanClient = clientName.trim().take(120)
             require(cleanNumber.isNotEmpty()) { "Invoice number is required." }
             require(cleanClient.isNotEmpty()) { "Client name is required." }
-            val cleanLines = lineItems
-                .filter { it.description.trim().isNotEmpty() && it.quantity >= 1L }
-                .take(25)
-                .map {
-                    InvoiceLineItem(
-                        description = it.description.trim().take(160),
-                        quantity = it.quantity.coerceIn(1L, 100_000L),
-                        unitPriceCents = it.unitPriceCents.coerceIn(0L, 10_000_000_000L)
-                    )
-                }
+            val cleanLines = sanitizeLineItems(lineItems)
             require(cleanLines.isNotEmpty()) { "At least one line item is required." }
 
             val clampedTax = taxRatePct.coerceIn(0L, 50L)
             val totals = TaxCalculator.computeInvoiceTotals(cleanLines, clampedTax)
-            val serializedLines = cleanLines.map { line ->
-                mapOf(
-                    "description" to line.description,
-                    "quantity" to line.quantity,
-                    "unitPriceCents" to line.unitPriceCents
-                )
+            require(totals.totalCents <= TaxCalculator.MAX_MONETARY_CENTS) {
+                "Invoice total exceeds the maximum supported amount."
             }
+            val serializedLines = serializeLineItems(cleanLines)
 
             val invoicesRef = db.collection("users").document(userId).collection("invoices")
             if (existingInvoiceId.isNullOrBlank()) {
@@ -269,6 +409,7 @@ class FirestoreLedgerRepository(
                 docPath = docRef.path
                 val payload = mapOf(
                     "userId" to userId,
+                    "clientId" to clientId.trim().take(128),
                     "invoiceNumber" to cleanNumber,
                     "clientName" to cleanClient,
                     "clientEmail" to clientEmail.trim().take(120),
@@ -281,6 +422,8 @@ class FirestoreLedgerRepository(
                     "subtotalCents" to totals.subtotalCents,
                     "taxCents" to totals.taxCents,
                     "totalCents" to totals.totalCents,
+                    "reminderCount" to 0L,
+                    "lastReminderSentMillis" to 0L,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -303,6 +446,7 @@ class FirestoreLedgerRepository(
                 docPath = docRef.path
                 docRef.update(
                     mapOf(
+                        "clientId" to clientId.trim().take(128),
                         "invoiceNumber" to cleanNumber,
                         "clientName" to cleanClient,
                         "clientEmail" to clientEmail.trim().take(120),
@@ -354,6 +498,34 @@ class FirestoreLedgerRepository(
         }
     }
 
+    override suspend fun recordInvoiceReminder(
+        userId: String,
+        invoiceId: String,
+        nextReminderCount: Long,
+        sentAtMillis: Long
+    ): Result<Unit> {
+        val docPath = "users/$userId/invoices/$invoiceId"
+        return try {
+            validateOwner(userId)
+            require(invoiceId.isNotBlank()) { "Invoice ID is required." }
+            db.collection("users").document(userId)
+                .collection("invoices").document(invoiceId)
+                .update(
+                    mapOf(
+                        "reminderCount" to nextReminderCount.coerceIn(0L, 1000L),
+                        "lastReminderSentMillis" to sentAtMillis.coerceAtLeast(0L),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
     override suspend fun deleteInvoice(userId: String, invoiceId: String): Result<Unit> {
         val docPath = "users/$userId/invoices/$invoiceId"
         return try {
@@ -361,6 +533,295 @@ class FirestoreLedgerRepository(
             require(invoiceId.isNotBlank()) { "Invoice ID is required." }
             db.collection("users").document(userId)
                 .collection("invoices").document(invoiceId)
+                .delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun saveRecurringTemplate(
+        userId: String,
+        existingTemplateId: String?,
+        title: String,
+        clientId: String,
+        clientName: String,
+        clientEmail: String,
+        cadence: RecurringCadence,
+        nextIssueDateMillis: Long,
+        dueInDays: Long,
+        taxRatePct: Long,
+        notes: String,
+        lineItems: List<InvoiceLineItem>,
+        active: Boolean
+    ): Result<String> {
+        var docPath = "users/$userId/recurringTemplates"
+        return try {
+            validateOwner(userId)
+            val cleanTitle = title.trim().take(120)
+            val cleanClient = clientName.trim().take(120)
+            require(cleanTitle.isNotEmpty()) { "Template title is required." }
+            require(cleanClient.isNotEmpty()) { "Client name is required." }
+            val cleanLines = sanitizeLineItems(lineItems)
+            require(cleanLines.isNotEmpty()) { "At least one line item is required." }
+
+            val clampedTax = taxRatePct.coerceIn(0L, 50L)
+            val clampedDueDays = dueInDays.coerceIn(0L, 180L)
+            val totals = TaxCalculator.computeInvoiceTotals(cleanLines, clampedTax)
+            require(totals.totalCents <= TaxCalculator.MAX_MONETARY_CENTS) {
+                "Template total exceeds the maximum supported amount."
+            }
+            val serializedLines = serializeLineItems(cleanLines)
+
+            val colRef = db.collection("users").document(userId).collection("recurringTemplates")
+            if (existingTemplateId.isNullOrBlank()) {
+                val docRef = colRef.document()
+                docPath = docRef.path
+                docRef.set(
+                    mapOf(
+                        "userId" to userId,
+                        "title" to cleanTitle,
+                        "clientId" to clientId.trim().take(128),
+                        "clientName" to cleanClient,
+                        "clientEmail" to clientEmail.trim().take(120),
+                        "cadence" to cadence.name,
+                        "nextIssueDateMillis" to nextIssueDateMillis.coerceAtLeast(1L),
+                        "dueInDays" to clampedDueDays,
+                        "taxRatePct" to clampedTax,
+                        "notes" to notes.trim().take(500),
+                        "lineItems" to serializedLines,
+                        "subtotalCents" to totals.subtotalCents,
+                        "taxCents" to totals.taxCents,
+                        "totalCents" to totals.totalCents,
+                        "active" to active,
+                        "lastIssuedMillis" to 0L,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+                Result.success(docRef.id)
+            } else {
+                val docRef = colRef.document(existingTemplateId)
+                docPath = docRef.path
+                docRef.update(
+                    mapOf(
+                        "title" to cleanTitle,
+                        "clientId" to clientId.trim().take(128),
+                        "clientName" to cleanClient,
+                        "clientEmail" to clientEmail.trim().take(120),
+                        "cadence" to cadence.name,
+                        "nextIssueDateMillis" to nextIssueDateMillis.coerceAtLeast(1L),
+                        "dueInDays" to clampedDueDays,
+                        "taxRatePct" to clampedTax,
+                        "notes" to notes.trim().take(500),
+                        "lineItems" to serializedLines,
+                        "subtotalCents" to totals.subtotalCents,
+                        "taxCents" to totals.taxCents,
+                        "totalCents" to totals.totalCents,
+                        "active" to active,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+                Result.success(existingTemplateId)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun setRecurringTemplateActive(
+        userId: String,
+        templateId: String,
+        active: Boolean
+    ): Result<Unit> {
+        val docPath = "users/$userId/recurringTemplates/$templateId"
+        return try {
+            validateOwner(userId)
+            require(templateId.isNotBlank()) { "Template ID is required." }
+            db.collection("users").document(userId)
+                .collection("recurringTemplates").document(templateId)
+                .update(
+                    mapOf(
+                        "active" to active,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun advanceRecurringTemplate(
+        userId: String,
+        templateId: String,
+        nextIssueDateMillis: Long,
+        lastIssuedMillis: Long
+    ): Result<Unit> {
+        val docPath = "users/$userId/recurringTemplates/$templateId"
+        return try {
+            validateOwner(userId)
+            require(templateId.isNotBlank()) { "Template ID is required." }
+            db.collection("users").document(userId)
+                .collection("recurringTemplates").document(templateId)
+                .update(
+                    mapOf(
+                        "nextIssueDateMillis" to nextIssueDateMillis.coerceAtLeast(1L),
+                        "lastIssuedMillis" to lastIssuedMillis.coerceAtLeast(0L),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deleteRecurringTemplate(userId: String, templateId: String): Result<Unit> {
+        val docPath = "users/$userId/recurringTemplates/$templateId"
+        return try {
+            validateOwner(userId)
+            require(templateId.isNotBlank()) { "Template ID is required." }
+            db.collection("users").document(userId)
+                .collection("recurringTemplates").document(templateId)
+                .delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun saveTimeEntry(
+        userId: String,
+        existingEntryId: String?,
+        clientId: String,
+        clientName: String,
+        projectName: String,
+        description: String,
+        startedAtMillis: Long,
+        endedAtMillis: Long,
+        durationSeconds: Long,
+        hourlyRateCents: Long,
+        billed: Boolean,
+        invoiceId: String
+    ): Result<String> {
+        var docPath = "users/$userId/timeEntries"
+        return try {
+            validateOwner(userId)
+            val cleanProject = projectName.trim().take(120)
+            require(cleanProject.isNotEmpty()) { "Project name is required." }
+            val safeDuration = durationSeconds.coerceIn(1L, 864_000L)
+            val safeRate = hourlyRateCents.coerceIn(0L, 100_000_000L)
+            val billableCents = TaxCalculator.computeBillableCents(safeDuration, safeRate)
+                .coerceIn(0L, 10_000_000_000L)
+
+            val colRef = db.collection("users").document(userId).collection("timeEntries")
+            if (existingEntryId.isNullOrBlank()) {
+                val docRef = colRef.document()
+                docPath = docRef.path
+                docRef.set(
+                    mapOf(
+                        "userId" to userId,
+                        "clientId" to clientId.trim().take(128),
+                        "clientName" to clientName.trim().take(120),
+                        "projectName" to cleanProject,
+                        "description" to description.trim().take(240),
+                        "startedAtMillis" to startedAtMillis.coerceAtLeast(1L),
+                        "endedAtMillis" to endedAtMillis.coerceAtLeast(0L),
+                        "durationSeconds" to safeDuration,
+                        "hourlyRateCents" to safeRate,
+                        "billableCents" to billableCents,
+                        "billed" to billed,
+                        "invoiceId" to invoiceId.trim().take(128),
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+                Result.success(docRef.id)
+            } else {
+                val docRef = colRef.document(existingEntryId)
+                docPath = docRef.path
+                docRef.update(
+                    mapOf(
+                        "clientId" to clientId.trim().take(128),
+                        "clientName" to clientName.trim().take(120),
+                        "projectName" to cleanProject,
+                        "description" to description.trim().take(240),
+                        "startedAtMillis" to startedAtMillis.coerceAtLeast(1L),
+                        "endedAtMillis" to endedAtMillis.coerceAtLeast(0L),
+                        "durationSeconds" to safeDuration,
+                        "hourlyRateCents" to safeRate,
+                        "billableCents" to billableCents,
+                        "billed" to billed,
+                        "invoiceId" to invoiceId.trim().take(128),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+                Result.success(existingEntryId)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun markTimeEntriesBilled(
+        userId: String,
+        entryIds: List<String>,
+        invoiceId: String
+    ): Result<Unit> {
+        val docPath = "users/$userId/timeEntries"
+        return try {
+            validateOwner(userId)
+            if (entryIds.isEmpty()) return Result.success(Unit)
+            val batch = db.batch()
+            val colRef = db.collection("users").document(userId).collection("timeEntries")
+            entryIds.distinct().forEach { id ->
+                if (id.isNotBlank()) {
+                    batch.update(
+                        colRef.document(id),
+                        mapOf(
+                            "billed" to true,
+                            "invoiceId" to invoiceId.trim().take(128),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+            }
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deleteTimeEntry(userId: String, entryId: String): Result<Unit> {
+        val docPath = "users/$userId/timeEntries/$entryId"
+        return try {
+            validateOwner(userId)
+            require(entryId.isNotBlank()) { "Time entry ID is required." }
+            db.collection("users").document(userId)
+                .collection("timeEntries").document(entryId)
                 .delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -502,6 +963,29 @@ class FirestoreLedgerRepository(
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, docPath)
             Result.failure(e)
+        }
+    }
+
+    private fun sanitizeLineItems(lineItems: List<InvoiceLineItem>): List<InvoiceLineItem> {
+        return lineItems
+            .filter { it.description.trim().isNotEmpty() && it.quantity >= 1L }
+            .take(25)
+            .map {
+                InvoiceLineItem(
+                    description = it.description.trim().take(160),
+                    quantity = it.quantity.coerceIn(1L, 100_000L),
+                    unitPriceCents = it.unitPriceCents.coerceIn(0L, 10_000_000_000L)
+                )
+            }
+    }
+
+    private fun serializeLineItems(lines: List<InvoiceLineItem>): List<Map<String, Any>> {
+        return lines.map { line ->
+            mapOf(
+                "description" to line.description,
+                "quantity" to line.quantity,
+                "unitPriceCents" to line.unitPriceCents
+            )
         }
     }
 

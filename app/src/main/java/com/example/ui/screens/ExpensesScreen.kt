@@ -5,13 +5,17 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,16 +26,18 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -41,20 +47,24 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,12 +77,15 @@ import com.example.data.model.ExpenseCategory
 import com.example.domain.Formatters
 import com.example.export.ReceiptStorage
 import com.example.ui.FolioDashboardData
-import com.example.ui.FolioViewModel
-import com.example.ui.components.SwissEditorialTabStrip
-import com.example.ui.components.SwissExpenseCategoryBars
-import com.example.ui.components.SwissSearchField
-import com.example.ui.components.SwissSectionHeader
-import com.example.ui.theme.HeroEditorialNumericStyle
+import com.example.ui.components.AtelierCard
+import com.example.ui.components.AtelierCategoryBreakdown
+import com.example.ui.components.AtelierDoubleRule
+import com.example.ui.components.AtelierEmptyState
+import com.example.ui.components.AtelierLedgerRow
+import com.example.ui.components.AtelierSectionHeader
+import com.example.ui.components.AtelierSplitCurrency
+import com.example.ui.components.AtelierStatusBadge
+import com.example.ui.components.AtelierVoucherSlip
 import com.example.ui.theme.LocalFolioColors
 import com.example.ui.theme.TabularMonoStyle
 
@@ -80,260 +93,285 @@ import com.example.ui.theme.TabularMonoStyle
 fun ExpensesScreen(
     data: FolioDashboardData,
     onLogExpense: () -> Unit,
-    onOpenExpense: (Expense) -> Unit,
-    modifier: Modifier = Modifier
+    onOpenExpense: (Expense) -> Unit
 ) {
-    val context = LocalContext.current
     val folioColors = LocalFolioColors.current
     val currency = data.settings.currencyCode.ifBlank { "USD" }
-    var selectedCategory by remember { mutableStateOf<ExpenseCategory?>(null) }
+
     var searchQuery by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf<ExpenseCategory?>(null) }
     var deductibleOnly by remember { mutableStateOf(false) }
 
-    val filtered = remember(data.expenses, selectedCategory, searchQuery, deductibleOnly) {
-        val q = searchQuery.trim()
+    val filtered = remember(data.expenses, searchQuery, selectedCategory, deductibleOnly) {
         data.expenses.filter { exp ->
-            val matchesCat = selectedCategory == null || exp.expenseCategory == selectedCategory
-            val matchesDed = !deductibleOnly || exp.deductible
-            val matchesSearch = q.isEmpty() ||
+            val matchCat = selectedCategory == null || exp.expenseCategory == selectedCategory
+            val matchDed = !deductibleOnly || exp.deductible
+            val q = searchQuery.trim()
+            val matchQuery = q.isEmpty() ||
                 exp.merchant.contains(q, ignoreCase = true) ||
                 exp.notes.contains(q, ignoreCase = true) ||
                 exp.expenseCategory.label.contains(q, ignoreCase = true)
-            matchesCat && matchesDed && matchesSearch
+            matchCat && matchDed && matchQuery
         }
     }
 
-    val categoryTabs = remember(selectedCategory) {
-        listOf("ALL" to (selectedCategory == null)) +
-            ExpenseCategory.entries.map { cat ->
-                cat.label.uppercase() to (selectedCategory == cat)
-            }
-    }
+    val totalSpendCents = data.summary.deductibleExpensesCents + data.summary.nonDeductibleExpensesCents
 
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .widthIn(max = 720.dp),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        item {
-            SwissSectionHeader(
-                indexLabel = "01",
-                title = "Expense & Receipt Vault",
-                actionLabel = if (data.billing.isProActive) "${data.expenses.size} LOGGED"
-                else "${data.expenses.size}/${FolioViewModel.FREE_EXPENSE_LIMIT} FREE",
-                onActionClick = onLogExpense
-            )
-        }
-
-        // Direct-on-paper deductible total + receipt count
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "TOTAL DEDUCTIBLE WRITE-OFFS",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = folioColors.positiveGreen
-                    )
-                    Text(
-                        text = "${data.expenses.count { it.receiptLocalPath.isNotBlank() }} RECEIPTS VAULTED",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Text(
-                    text = Formatters.formatCents(data.summary.deductibleExpensesCents, currency),
-                    style = HeroEditorialNumericStyle,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                HorizontalDivider(thickness = 1.dp, color = MaterialTheme.colorScheme.onBackground)
-            }
-        }
-
-        // Category bar matrix when data exists (tap to filter)
-        if (data.summary.categoryTotals.isNotEmpty()) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 720.dp),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
+        ) {
+            // Open-paper architectural metric band (NO rounded KPI cards)
             item {
-                SwissExpenseCategoryBars(
-                    categoryTotals = data.summary.categoryTotals,
-                    totalExpensesCents = data.summary.deductibleExpensesCents + data.summary.nonDeductibleExpensesCents,
-                    currencyCode = currency,
-                    selectedCategory = selectedCategory,
-                    onSelectCategory = { cat ->
-                        selectedCategory = if (selectedCategory == cat) null else cat
-                    }
-                )
-            }
-        }
-
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SwissSearchField(
-                    query = searchQuery,
-                    onQueryChange = { searchQuery = it },
-                    placeholder = "Search merchant, category, or memo...",
-                    testTag = "expenses_search_input"
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    FilterChip(
-                        selected = deductibleOnly,
-                        onClick = { deductibleOnly = !deductibleOnly },
-                        label = { Text("DEDUCTIBLE ONLY", style = MaterialTheme.typography.labelSmall) },
-                        shape = MaterialTheme.shapes.extraSmall,
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("deductible_only_chip")
-                    )
-                    Text(
-                        text = "${filtered.size} SHOWING",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-
-        item {
-            SwissEditorialTabStrip(
-                items = categoryTabs,
-                onSelectIndex = { idx ->
-                    selectedCategory = if (idx == 0) null else ExpenseCategory.entries[idx - 1]
-                }
-            )
-        }
-
-        if (filtered.isEmpty()) {
-            item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.empty_expenses_title),
-                        style = MaterialTheme.typography.displayMedium,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(
-                        text = stringResource(R.string.empty_expenses_body),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Button(
-                        onClick = onLogExpense,
-                        shape = MaterialTheme.shapes.extraSmall,
-                        modifier = Modifier.height(48.dp)
-                    ) {
-                        Icon(Icons.Outlined.Add, contentDescription = null)
-                        Text(
-                            text = "  ${stringResource(R.string.action_log_expense).uppercase()}",
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                    }
-                    HorizontalDivider(color = folioColors.hairlineRule)
-                }
-            }
-        } else {
-            itemsIndexed(filtered, key = { _, exp -> exp.id }) { idx, expense ->
-                val indexStr = (idx + 1).toString().padStart(2, '0')
-                val receiptFile = remember(expense.receiptLocalPath) {
-                    ReceiptStorage.resolveReceiptFile(context, expense.receiptLocalPath)
-                }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .animateItem()
-                ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
-                            .clickable { onOpenExpense(expense) }
-                            .padding(vertical = 12.dp)
-                            .testTag("expense_row_${expense.merchant}"),
-                        verticalAlignment = Alignment.CenterVertically
+                            .height(IntrinsicSize.Min)
+                            .padding(vertical = 8.dp)
                     ) {
-                        Text(
-                            text = indexStr,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.width(30.dp)
-                        )
-
-                        if (receiptFile != null) {
-                            Surface(
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.onBackground),
-                                shape = MaterialTheme.shapes.extraSmall,
-                                modifier = Modifier
-                                    .padding(end = 10.dp)
-                                    .size(38.dp)
-                            ) {
-                                AsyncImage(
-                                    model = receiptFile,
-                                    contentDescription = stringResource(R.string.cd_receipt_preview),
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                        }
-
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = expense.expenseCategory.label.uppercase(),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (expense.deductible) folioColors.positiveGreen
-                                    else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                if (expense.receiptLocalPath.isNotBlank()) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.AttachFile,
-                                        contentDescription = "Receipt attached",
-                                        tint = folioColors.accentRed,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                }
-                            }
                             Text(
-                                text = expense.merchant,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onBackground,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                text = "TAX DEDUCTIBLE",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = folioColors.forest
                             )
-                            Text(
-                                text = Formatters.formatDate(expense.dateMillis),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            AtelierSplitCurrency(
+                                formattedAmount = Formatters.formatCents(data.summary.deductibleExpensesCents, currency),
+                                color = folioColors.forest,
+                                large = false
                             )
                         }
-                        Text(
-                            text = Formatters.formatCents(expense.amountCents, currency),
-                            style = MaterialTheme.typography.titleMedium.merge(TabularMonoStyle),
-                            color = MaterialTheme.colorScheme.onBackground
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = 14.dp)
+                                .width(0.75.dp)
+                                .fillMaxHeight()
+                                .background(folioColors.hairlineRule)
                         )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "TOTAL VAULTED",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            AtelierSplitCurrency(
+                                formattedAmount = Formatters.formatCents(totalSpendCents, currency),
+                                color = MaterialTheme.colorScheme.onBackground,
+                                large = false
+                            )
+                        }
                     }
-                    HorizontalDivider(color = folioColors.hairlineRule)
+                    AtelierDoubleRule()
                 }
             }
-        }
 
-        item { Spacer(modifier = Modifier.height(80.dp)) }
+            // Open-paper Typographic Category Index
+            if (data.summary.categoryTotals.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AtelierSectionHeader(
+                            eyebrow = "01 — ALLOCATION",
+                            title = "Expense Breakdown",
+                            actionLabel = if (selectedCategory != null) "Reset" else null,
+                            onAction = if (selectedCategory != null) {
+                                { selectedCategory = null }
+                            } else null
+                        )
+                        AtelierCategoryBreakdown(
+                            categoryTotals = data.summary.categoryTotals,
+                            selectedCategory = selectedCategory,
+                            onSelectCategory = { selectedCategory = it },
+                            currencyCode = currency
+                        )
+                    }
+                }
+            }
+
+            // Crisp architectural search + underlined index filters
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Filter by merchant, category, or note") },
+                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
+                        trailingIcon = if (searchQuery.isNotEmpty()) {
+                            {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(Icons.Outlined.Close, contentDescription = "Clear search")
+                                }
+                            }
+                        } else null,
+                        singleLine = true,
+                        shape = RoundedCornerShape(2.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("expenses_search_input")
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        EditorialFilterTab(
+                            label = "DEDUCTIBLE ONLY",
+                            selected = deductibleOnly,
+                            onClick = { deductibleOnly = !deductibleOnly }
+                        )
+                        ExpenseCategory.entries.forEach { cat ->
+                            EditorialFilterTab(
+                                label = cat.label.uppercase(),
+                                selected = selectedCategory == cat,
+                                onClick = {
+                                    selectedCategory = if (selectedCategory == cat) null else cat
+                                }
+                            )
+                        }
+                    }
+                    HorizontalDivider(color = folioColors.hairlineRule, thickness = 0.75.dp)
+                }
+            }
+
+            // Ruled Receipt Register (NO stacked cards)
+            if (filtered.isEmpty()) {
+                item {
+                    AtelierEmptyState(
+                        icon = Icons.Outlined.ReceiptLong,
+                        title = stringResource(R.string.empty_expenses_title),
+                        body = stringResource(R.string.empty_expenses_body),
+                        ctaLabel = stringResource(R.string.action_log_expense),
+                        onCtaClick = onLogExpense
+                    )
+                }
+            } else {
+                itemsIndexed(filtered, key = { _, item -> item.id }) { idx, expense ->
+                    ExpenseRegisterRow(
+                        indexNumber = (idx + 1).toString().padStart(2, '0'),
+                        expense = expense,
+                        currencyCode = currency,
+                        onClick = { onOpenExpense(expense) }
+                    )
+                }
+            }
+
+            item { Spacer(modifier = Modifier.height(76.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun EditorialFilterTab(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val folioColors = LocalFolioColors.current
+    Column(
+        modifier = Modifier
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+            ),
+            color = if (selected) folioColors.terracotta else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Box(
+            modifier = Modifier
+                .width(24.dp)
+                .height(2.dp)
+                .background(if (selected) folioColors.terracotta else Color.Transparent)
+        )
+    }
+}
+
+@Composable
+private fun ExpenseRegisterRow(
+    indexNumber: String,
+    expense: Expense,
+    currencyCode: String,
+    onClick: () -> Unit
+) {
+    val folioColors = LocalFolioColors.current
+    val context = LocalContext.current
+    val receiptFile = remember(expense.receiptLocalPath) {
+        ReceiptStorage.resolveReceiptFile(context, expense.receiptLocalPath)
+    }
+
+    AtelierLedgerRow(
+        accentColor = if (expense.deductible) folioColors.forest else MaterialTheme.colorScheme.outline,
+        indexNumber = indexNumber,
+        onClick = onClick,
+        modifier = Modifier.testTag("expense_card_${expense.id}")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                if (receiptFile != null) {
+                    AsyncImage(
+                        model = receiptFile,
+                        contentDescription = stringResource(R.string.cd_receipt_preview),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "${expense.expenseCategory.label.uppercase()} • ${if (expense.deductible) "DEDUCTIBLE" else "PERSONAL"}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (expense.deductible) folioColors.forest else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = expense.merchant,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = Formatters.formatDate(expense.dateMillis) +
+                            if (receiptFile != null) " • Receipt attached" else "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            Text(
+                text = "-${Formatters.formatCents(expense.amountCents, currencyCode)}",
+                style = MaterialTheme.typography.titleMedium.merge(TabularMonoStyle),
+                color = MaterialTheme.colorScheme.onBackground
+            )
+        }
     }
 }
 
@@ -345,11 +383,12 @@ fun ExpenseDetailDialog(
     onDelete: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val context = LocalContext.current
     val folioColors = LocalFolioColors.current
+    val context = LocalContext.current
     val receiptFile = remember(expense.receiptLocalPath) {
         ReceiptStorage.resolveReceiptFile(context, expense.receiptLocalPath)
     }
+    var confirmDelete by remember { mutableStateOf(false) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -357,94 +396,149 @@ fun ExpenseDetailDialog(
     ) {
         Surface(
             color = MaterialTheme.colorScheme.background,
-            border = BorderStroke(2.dp, MaterialTheme.colorScheme.onBackground),
-            shape = MaterialTheme.shapes.extraSmall,
+            shape = RoundedCornerShape(2.dp),
+            border = BorderStroke(1.dp, folioColors.ruleStrong.copy(alpha = 0.35f)),
             modifier = Modifier
-                .padding(16.dp)
-                .widthIn(max = 540.dp)
                 .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 24.dp)
         ) {
             Column(
                 modifier = Modifier
+                    .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = expense.expenseCategory.label.uppercase(),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = folioColors.accentRed
-                    )
-                    Row {
-                        IconButton(onClick = onEdit) {
-                            Icon(Icons.Outlined.Edit, contentDescription = "Edit expense")
-                        }
-                        IconButton(onClick = onDelete, modifier = Modifier.testTag("delete_expense_button")) {
-                            Icon(
-                                Icons.Outlined.DeleteOutline,
-                                contentDescription = "Delete expense",
-                                tint = folioColors.accentRed
-                            )
-                        }
-                        IconButton(onClick = onDismiss) {
-                            Icon(Icons.Outlined.Close, contentDescription = "Close")
-                        }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "ARCHIVAL VOUCHER • ${expense.expenseCategory.label.uppercase()}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = folioColors.terracotta
+                        )
+                        Text(
+                            text = expense.merchant,
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Outlined.Close, contentDescription = "Close")
                     }
                 }
 
-                HorizontalDivider(color = folioColors.hairlineRule)
-
-                Text(
-                    text = expense.merchant,
-                    style = MaterialTheme.typography.displayMedium,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    text = Formatters.formatCents(expense.amountCents, currencyCode),
-                    style = HeroEditorialNumericStyle,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    text = "${Formatters.formatDate(expense.dateMillis)}  •  ${if (expense.deductible) "Tax Deductible" else "Non-Deductible"}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                if (expense.notes.isNotBlank()) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, folioColors.hairlineRule),
-                        shape = MaterialTheme.shapes.extraSmall,
-                        modifier = Modifier.fillMaxWidth()
+                // Perforated Canvas Voucher Slip
+                AtelierVoucherSlip {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Column {
+                            Text(
+                                text = "VOUCHER TOTAL",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            AtelierSplitCurrency(
+                                formattedAmount = Formatters.formatCents(expense.amountCents, currencyCode),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                large = false
+                            )
+                        }
+                        AtelierStatusBadge(
+                            label = if (expense.deductible) "Deductible" else "Personal",
+                            containerColor = if (expense.deductible) folioColors.forestSoft else MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = if (expense.deductible) folioColors.forest else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+                    HorizontalDivider(color = folioColors.hairlineRule)
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("DATE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(Formatters.formatDate(expense.dateMillis), style = MaterialTheme.typography.labelMedium.merge(TabularMonoStyle))
+                    }
+                    if (expense.notes.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = expense.notes,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(12.dp)
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
 
                 if (receiptFile != null) {
-                    Text(
-                        text = "VAULTED RECEIPT",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    AsyncImage(
-                        model = receiptFile,
-                        contentDescription = stringResource(R.string.cd_receipt_preview),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(240.dp)
-                            .clip(MaterialTheme.shapes.extraSmall)
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "VAULTED RECEIPT SCAN",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        AsyncImage(
+                            model = receiptFile,
+                            contentDescription = stringResource(R.string.cd_receipt_preview),
+                            contentScale = ContentScale.FillWidth,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(220.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                        )
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = onEdit,
+                    shape = RoundedCornerShape(2.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                ) {
+                    Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("EDIT VOUCHER", style = MaterialTheme.typography.labelLarge)
+                }
+
+                if (confirmDelete) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { confirmDelete = false },
+                            shape = RoundedCornerShape(2.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("CANCEL")
+                        }
+                        Button(
+                            onClick = onDelete,
+                            shape = RoundedCornerShape(2.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = folioColors.terracotta),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("DELETE")
+                        }
+                    }
+                } else {
+                    TextButton(
+                        onClick = { confirmDelete = true },
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    ) {
+                        Icon(Icons.Outlined.DeleteOutline, contentDescription = null, tint = folioColors.terracotta, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("DELETE EXPENSE", style = MaterialTheme.typography.labelSmall, color = folioColors.terracotta)
+                    }
                 }
             }
         }
@@ -468,22 +562,33 @@ fun ExpenseComposerDialog(
     onDismiss: () -> Unit
 ) {
     val folioColors = LocalFolioColors.current
-    var merchant by remember { mutableStateOf(initialExpense?.merchant ?: "") }
-    var amountText by remember {
+    val context = LocalContext.current
+    val now = remember { System.currentTimeMillis() }
+
+    var merchant by remember(initialExpense) { mutableStateOf(initialExpense?.merchant.orEmpty()) }
+    var category by remember(initialExpense) { mutableStateOf(initialExpense?.expenseCategory ?: ExpenseCategory.SOFTWARE) }
+    var amountInput by remember(initialExpense) {
         mutableStateOf(
-            initialExpense?.let { Formatters.centsToEditableDollars(it.amountCents) } ?: ""
+            if (initialExpense != null) Formatters.centsToEditableDollars(initialExpense.amountCents) else ""
         )
     }
-    var category by remember { mutableStateOf(initialExpense?.expenseCategory ?: ExpenseCategory.SOFTWARE) }
-    var deductible by remember { mutableStateOf(initialExpense?.deductible ?: true) }
-    var notes by remember { mutableStateOf(initialExpense?.notes ?: "") }
-    var selectedReceiptUri by remember { mutableStateOf<Uri?>(null) }
-    var validationError by remember { mutableStateOf<String?>(null) }
+    var dateMillis by remember(initialExpense) { mutableLongStateOf(initialExpense?.dateMillis ?: now) }
+    var deductible by remember(initialExpense) { mutableStateOf(initialExpense?.deductible ?: true) }
+    var notes by remember(initialExpense) { mutableStateOf(initialExpense?.notes.orEmpty()) }
+    var pickedReceiptUri by remember { mutableStateOf<Uri?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    val existingReceiptFile = remember(initialExpense?.receiptLocalPath) {
+        initialExpense?.receiptLocalPath?.let { ReceiptStorage.resolveReceiptFile(context, it) }
+    }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia(),
-        onResult = { uri -> if (uri != null) selectedReceiptUri = uri }
-    )
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            pickedReceiptUri = uri
+        }
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -491,15 +596,15 @@ fun ExpenseComposerDialog(
     ) {
         Surface(
             color = MaterialTheme.colorScheme.background,
-            border = BorderStroke(2.dp, MaterialTheme.colorScheme.onBackground),
-            shape = MaterialTheme.shapes.extraSmall,
+            shape = RoundedCornerShape(2.dp),
+            border = BorderStroke(1.dp, folioColors.ruleStrong.copy(alpha = 0.35f)),
             modifier = Modifier
-                .padding(16.dp)
-                .widthIn(max = 560.dp)
                 .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 20.dp)
         ) {
             Column(
                 modifier = Modifier
+                    .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -509,40 +614,54 @@ fun ExpenseComposerDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = if (initialExpense == null) "LOG EXPENSE" else "EDIT EXPENSE",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = folioColors.accentRed
-                    )
+                    Column {
+                        Text(
+                            text = if (initialExpense == null) "NEW VOUCHER" else "EDIT VOUCHER",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = folioColors.terracotta
+                        )
+                        Text(
+                            text = "Receipt Vault",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
                     IconButton(onClick = onDismiss) {
                         Icon(Icons.Outlined.Close, contentDescription = "Close")
                     }
                 }
 
-                HorizontalDivider(color = folioColors.hairlineRule)
+                AtelierDoubleRule()
 
                 OutlinedTextField(
                     value = merchant,
                     onValueChange = { merchant = it.take(120) },
-                    label = { Text("Merchant / Vendor *") },
+                    label = { Text("Merchant / Vendor") },
+                    placeholder = { Text("e.g. Figma, Linear, WeWork") },
                     singleLine = true,
+                    shape = RoundedCornerShape(2.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("expense_merchant_input")
                 )
 
                 OutlinedTextField(
-                    value = amountText,
-                    onValueChange = { amountText = it.take(12) },
-                    label = { Text("Amount ($currencyCode) *") },
+                    value = amountInput,
+                    onValueChange = { amountInput = it.take(12) },
+                    label = { Text("Amount ($currencyCode)") },
                     singleLine = true,
+                    shape = RoundedCornerShape(2.dp),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("expense_amount_input")
                 )
 
-                Text("CATEGORY", style = MaterialTheme.typography.labelSmall)
+                Text(
+                    text = "CATEGORY",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -553,29 +672,62 @@ fun ExpenseComposerDialog(
                         FilterChip(
                             selected = category == cat,
                             onClick = { category = cat },
-                            label = { Text(cat.label.uppercase(), style = MaterialTheme.typography.labelSmall) },
-                            shape = MaterialTheme.shapes.extraSmall
+                            label = { Text(cat.label) },
+                            shape = RoundedCornerShape(2.dp)
                         )
                     }
                 }
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Tax Deductible", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "Subtracts from taxable freelance net profit",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                    listOf(
+                        "Today" to now,
+                        "Yesterday" to (now - 86_400_000L),
+                        "3 days ago" to (now - 3 * 86_400_000L),
+                        "7 days ago" to (now - 7 * 86_400_000L)
+                    ).forEach { (label, millis) ->
+                        val sameDay = Formatters.formatDate(dateMillis) == Formatters.formatDate(millis)
+                        FilterChip(
+                            selected = sameDay,
+                            onClick = { dateMillis = millis },
+                            label = { Text(label) },
+                            shape = RoundedCornerShape(2.dp)
                         )
                     }
-                    Switch(
-                        checked = deductible,
-                        onCheckedChange = { deductible = it }
-                    )
+                }
+
+                AtelierCard(contentPadding = 12.dp) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Tax Deductible Business Expense",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Reduces your taxable net profit in Tax Vault",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = deductible,
+                            onCheckedChange = { deductible = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.onTertiary,
+                                checkedTrackColor = folioColors.forest
+                            ),
+                            modifier = Modifier.testTag("expense_deductible_switch")
+                        )
+                    }
                 }
 
                 OutlinedButton(
@@ -584,80 +736,87 @@ fun ExpenseComposerDialog(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                         )
                     },
-                    shape = MaterialTheme.shapes.extraSmall,
+                    shape = RoundedCornerShape(2.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
                         .testTag("attach_receipt_button")
                 ) {
-                    Icon(Icons.Outlined.Image, contentDescription = null)
+                    Icon(Icons.Outlined.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = when {
-                            selectedReceiptUri != null -> "  RECEIPT SELECTED (TAP TO REPLACE)"
-                            !initialExpense?.receiptLocalPath.isNullOrBlank() -> "  REPLACE ATTACHED RECEIPT"
-                            else -> "  ATTACH RECEIPT PHOTO"
+                        text = if (pickedReceiptUri != null || existingReceiptFile != null) {
+                            "REPLACE RECEIPT PHOTO"
+                        } else {
+                            "ATTACH RECEIPT PHOTO"
                         },
-                        style = MaterialTheme.typography.labelMedium
+                        style = MaterialTheme.typography.labelLarge
                     )
                 }
 
-                if (selectedReceiptUri != null) {
+                val previewModel: Any? = pickedReceiptUri ?: existingReceiptFile
+                if (previewModel != null) {
                     AsyncImage(
-                        model = selectedReceiptUri,
+                        model = previewModel,
                         contentDescription = stringResource(R.string.cd_receipt_preview),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(160.dp)
-                            .clip(MaterialTheme.shapes.extraSmall)
+                            .height(140.dp)
+                            .clip(RoundedCornerShape(2.dp))
                     )
                 }
 
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it.take(400) },
-                    label = { Text("Memo / Business Purpose") },
-                    maxLines = 3,
+                    label = { Text("Notes (optional)") },
+                    minLines = 2,
+                    shape = RoundedCornerShape(2.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                if (validationError != null) {
+                error?.let {
                     Text(
-                        text = validationError ?: "",
+                        text = it,
                         style = MaterialTheme.typography.bodySmall,
-                        color = folioColors.accentRed
+                        color = folioColors.terracotta
                     )
                 }
 
                 Button(
                     onClick = {
-                        val cents = Formatters.parseDollarsToCents(amountText)
+                        val cents = Formatters.parseDollarsToCents(amountInput)
                         when {
-                            merchant.trim().isEmpty() -> validationError = "Enter a merchant name."
-                            cents == null || cents <= 0L -> validationError = "Enter an amount greater than 0."
+                            merchant.trim().isEmpty() -> error = "Please enter a merchant or vendor."
+                            cents == null || cents <= 0L -> error = "Please enter an amount greater than 0."
                             else -> {
-                                validationError = null
+                                error = null
                                 onSave(
                                     merchant.trim(),
                                     category,
                                     cents,
-                                    initialExpense?.dateMillis ?: System.currentTimeMillis(),
+                                    dateMillis,
                                     deductible,
-                                    selectedReceiptUri,
+                                    pickedReceiptUri,
                                     notes.trim()
                                 )
                             }
                         }
                     },
                     enabled = !isSaving,
-                    shape = MaterialTheme.shapes.extraSmall,
+                    shape = RoundedCornerShape(2.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = folioColors.terracotta,
+                        contentColor = MaterialTheme.colorScheme.onSecondary
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp)
+                        .height(50.dp)
                         .testTag("save_expense_button")
                 ) {
                     Text(
-                        text = if (isSaving) "SAVING..." else "SAVE EXPENSE",
+                        text = if (isSaving) "SAVING..." else "SAVE VOUCHER",
                         style = MaterialTheme.typography.labelLarge
                     )
                 }

@@ -264,4 +264,69 @@ class TaxCalculatorTest {
         assertFalse(csv.contains("Old Client"))
         assertFalse(csv.contains("Old Exp"))
     }
+
+    @Test
+    fun `computeBillableCents and convertTimeEntriesToLineItems convert tracked sessions accurately`() {
+        // 1.5 hours @ $160/hr = $240.00 (24,000 cents)
+        assertEquals(24_000L, TaxCalculator.computeBillableCents(5400L, 16_000L))
+        assertEquals(0L, TaxCalculator.computeBillableCents(0L, 16_000L))
+
+        val entries = listOf(
+            com.example.data.model.TimeEntry(
+                id = "t1",
+                projectName = "Brand Guidelines",
+                description = "Color system",
+                durationSeconds = 5400L,
+                hourlyRateCents = 16_000L,
+                billableCents = 24_000L
+            )
+        )
+        val lines = TaxCalculator.convertTimeEntriesToLineItems(entries, "USD")
+        assertEquals(1, lines.size)
+        assertTrue(lines[0].description.contains("Brand Guidelines"))
+        assertTrue(lines[0].description.contains("1h 30m"))
+        assertEquals(24_000L, lines[0].unitPriceCents)
+    }
+
+    @Test
+    fun `advanceRecurringDate advances correctly across all cadences`() {
+        val base = java.util.Calendar.getInstance().apply {
+            set(2026, java.util.Calendar.JANUARY, 15, 12, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val weekly = java.util.Calendar.getInstance().apply {
+            timeInMillis = TaxCalculator.advanceRecurringDate(base, com.example.data.model.RecurringCadence.WEEKLY)
+        }
+        assertEquals(22, weekly.get(java.util.Calendar.DAY_OF_MONTH))
+
+        val monthly = java.util.Calendar.getInstance().apply {
+            timeInMillis = TaxCalculator.advanceRecurringDate(base, com.example.data.model.RecurringCadence.MONTHLY)
+        }
+        assertEquals(java.util.Calendar.FEBRUARY, monthly.get(java.util.Calendar.MONTH))
+
+        val quarterly = java.util.Calendar.getInstance().apply {
+            timeInMillis = TaxCalculator.advanceRecurringDate(base, com.example.data.model.RecurringCadence.QUARTERLY)
+        }
+        assertEquals(java.util.Calendar.APRIL, quarterly.get(java.util.Calendar.MONTH))
+    }
+
+    @Test
+    fun `computeReminderCandidates selects overdue and due-soon invoices and builds reminder message`() {
+        val now = 1_760_000_000_000L
+        val day = 86_400_000L
+        val invoices = listOf(
+            Invoice(id = "paid", status = InvoiceStatus.PAID.name, dueDateMillis = now - 3 * day),
+            Invoice(id = "overdue", invoiceNumber = "FOL-201", clientName = "Kino", status = InvoiceStatus.SENT.name, dueDateMillis = now - 2 * day, totalCents = 150_000L),
+            Invoice(id = "soon", invoiceNumber = "FOL-202", clientName = "Solis", status = InvoiceStatus.SENT.name, dueDateMillis = now + 3 * day, totalCents = 90_000L),
+            Invoice(id = "far", invoiceNumber = "FOL-203", clientName = "Later", status = InvoiceStatus.SENT.name, dueDateMillis = now + 20 * day, totalCents = 50_000L)
+        )
+        val candidates = TaxCalculator.computeReminderCandidates(invoices, nowMillis = now)
+        assertEquals(listOf("overdue", "soon"), candidates.map { it.id })
+
+        val msg = TaxCalculator.buildReminderMessage(candidates.first(), "Atelier Solis", "USD", nowMillis = now)
+        assertTrue(msg.contains("FOL-201"))
+        assertTrue(msg.contains("Kino"))
+        assertTrue(msg.contains("Atelier Solis"))
+    }
 }

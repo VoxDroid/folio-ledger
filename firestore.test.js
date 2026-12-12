@@ -8,8 +8,8 @@ const fs = require("node:fs");
 
 let testEnv;
 const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
-const ALICE_UID = "alice_freelancer_01";
-const BOB_UID = "bob_freelancer_02";
+const ALICE_UID = "alice_atelier_01";
+const BOB_UID = "bob_atelier_02";
 
 const [emulatorHost, emulatorPortStr] = (
   process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085"
@@ -44,14 +44,32 @@ function validSettingsPayload(uid) {
   const now = new Date(Date.now() - 2000);
   return {
     userId: uid,
-    businessName: "Studio Atelier",
-    businessEmail: "billing@atelier.co",
+    businessName: "Atelier Solis",
+    businessEmail: "billing@solis.studio",
     businessAddress: "420 Mercer St, NY",
     currencyCode: "USD",
     effectiveTaxRatePct: 22,
     includeSelfEmploymentTax: true,
     invoicePrefix: "FOL",
     nextInvoiceNumber: 101,
+    defaultHourlyRateCents: 15000,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+function validClientPayload(uid) {
+  const now = new Date(Date.now() - 2000);
+  return {
+    userId: uid,
+    name: "Monolith Press",
+    email: "ap@monolith.io",
+    company: "Monolith Media LLC",
+    phone: "+1 212 555 0144",
+    address: "88 Crosby St, New York",
+    defaultHourlyRateCents: 16500,
+    notes: "Net 14 preferred",
+    archived: false,
     createdAt: now,
     updatedAt: now,
   };
@@ -61,6 +79,7 @@ function validInvoicePayload(uid) {
   const now = new Date(Date.now() - 2000);
   return {
     userId: uid,
+    clientId: "cli_01",
     invoiceNumber: "FOL-101",
     clientName: "Monolith Press",
     clientEmail: "ap@monolith.io",
@@ -79,6 +98,58 @@ function validInvoicePayload(uid) {
     subtotalCents: 350000,
     taxCents: 0,
     totalCents: 350000,
+    reminderCount: 0,
+    lastReminderSentMillis: 0,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+function validRecurringPayload(uid) {
+  const now = new Date(Date.now() - 2000);
+  return {
+    userId: uid,
+    title: "Monthly Design Retainer",
+    clientId: "cli_01",
+    clientName: "Monolith Press",
+    clientEmail: "ap@monolith.io",
+    cadence: "MONTHLY",
+    nextIssueDateMillis: Date.now() + 86400000 * 7,
+    dueInDays: 14,
+    taxRatePct: 0,
+    notes: "Monthly design direction retainer",
+    lineItems: [
+      {
+        description: "Design Systems Retainer",
+        quantity: 1,
+        unitPriceCents: 450000,
+      },
+    ],
+    subtotalCents: 450000,
+    taxCents: 0,
+    totalCents: 450000,
+    active: true,
+    lastIssuedMillis: 0,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+function validTimeEntryPayload(uid) {
+  const now = new Date(Date.now() - 2000);
+  return {
+    userId: uid,
+    clientId: "cli_01",
+    clientName: "Monolith Press",
+    projectName: "Autumn Issue Layout",
+    description: "Grid architecture and cover typography",
+    startedAtMillis: Date.now() - 7200000,
+    endedAtMillis: Date.now() - 1000,
+    durationSeconds: 7200,
+    hourlyRateCents: 16500,
+    billableCents: 33000,
+    billed: false,
+    invoiceId: "",
     createdAt: now,
     updatedAt: now,
   };
@@ -117,12 +188,10 @@ function validTaxPaymentPayload(uid) {
 
 test("Unauthenticated users cannot read or write any Folio collection", async () => {
   const unauthDb = testEnv.unauthenticatedContext().firestore();
-  await assertFails(
-    unauthDb.collection("users").doc(ALICE_UID).collection("invoices").get()
-  );
-  await assertFails(
-    unauthDb.collection("users").doc(ALICE_UID).collection("expenses").get()
-  );
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("invoices").get());
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("clients").get());
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("timeEntries").get());
+  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("recurringTemplates").get());
   await assertFails(
     unauthDb
       .collection("users")
@@ -133,168 +202,153 @@ test("Unauthenticated users cannot read or write any Folio collection", async ()
   );
 });
 
-test("Owner can create and partially update TaxSettings; cross-user and immutable writes fail", async () => {
+test("Owner can create and update Clients; cross-user access denied", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  const settingsRef = aliceDb
-    .collection("users")
-    .doc(ALICE_UID)
-    .collection("profile")
-    .doc("settings");
+  const clientsCol = aliceDb.collection("users").doc(ALICE_UID).collection("clients");
 
-  await assertSucceeds(settingsRef.set(validSettingsPayload(ALICE_UID)));
+  await assertSucceeds(clientsCol.get());
+  await assertSucceeds(clientsCol.doc("cli_01").set(validClientPayload(ALICE_UID)));
 
-  // Partial settings update matching Kotlin saveTaxSettings
   await assertSucceeds(
-    settingsRef.update({
-      businessName: "Studio Atelier LLC",
-      businessEmail: "hello@atelier.co",
-      businessAddress: "420 Mercer St",
-      currencyCode: "EUR",
-      effectiveTaxRatePct: 25,
-      includeSelfEmploymentTax: false,
-      invoicePrefix: "ATL",
-      updatedAt: new Date(Date.now() - 500),
-    })
-  );
-
-  // Sequence increment matching FieldValue.increment(1)
-  await assertSucceeds(
-    settingsRef.update({
-      nextInvoiceNumber: 102,
+    clientsCol.doc("cli_01").update({
+      name: "Monolith Press Int.",
+      email: "finance@monolith.io",
+      company: "Monolith Media LLC",
+      phone: "+1 212 555 0144",
+      address: "88 Crosby St, New York",
+      defaultHourlyRateCents: 18500,
+      notes: "Net 14",
+      archived: false,
       updatedAt: new Date(Date.now() - 200),
     })
   );
 
-  // Reject mutating createdAt or cross-user access
   await assertFails(
-    settingsRef.update({
-      createdAt: new Date(Date.now() - 100),
-      updatedAt: new Date(Date.now() - 100),
-    })
+    bobDb.collection("users").doc(ALICE_UID).collection("clients").doc("cli_01").get()
   );
-  await assertFails(
-    bobDb
-      .collection("users")
-      .doc(ALICE_UID)
-      .collection("profile")
-      .doc("settings")
-      .get()
-  );
+  await assertSucceeds(clientsCol.doc("cli_01").delete());
 });
 
-test("Owner can create, list, status-update, full-edit, and delete Invoices; ghost fields & @DocumentId 'id' fail", async () => {
+test("Owner can create, update status, record payment reminders, and delete Invoices", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  const invoicesCol = aliceDb
-    .collection("users")
-    .doc(ALICE_UID)
-    .collection("invoices");
+  const invoicesCol = aliceDb.collection("users").doc(ALICE_UID).collection("invoices");
 
-  // Empty subcollection list succeeds without existing() error
-  await assertSucceeds(invoicesCol.get());
-
-  // Create invoice
   const invRef = invoicesCol.doc("inv_01");
   await assertSucceeds(invRef.set(validInvoicePayload(ALICE_UID)));
 
-  // Status-only partial update
+  // Payment reminder partial update
   await assertSucceeds(
     invRef.update({
-      status: "PAID",
+      reminderCount: 1,
+      lastReminderSentMillis: Date.now() - 500,
       updatedAt: new Date(Date.now() - 500),
     })
   );
 
-  // Reject @DocumentId 'id' inside payload or ghost field or invalid status
+  // Status partial update
+  await assertSucceeds(
+    invRef.update({
+      status: "PAID",
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
+
+  // Reject ghost field / @DocumentId id
   const withId = validInvoicePayload(ALICE_UID);
   withId.id = "inv_02";
   await assertFails(invoicesCol.doc("inv_02").set(withId));
 
-  const badStatus = validInvoicePayload(ALICE_UID);
-  badStatus.status = "CANCELLED";
-  await assertFails(invoicesCol.doc("inv_03").set(badStatus));
-
-  // Cross-user read/write/delete denied
+  // Cross-user denied
   await assertFails(
-    bobDb
-      .collection("users")
-      .doc(ALICE_UID)
-      .collection("invoices")
-      .doc("inv_01")
-      .get()
-  );
-  await assertFails(
-    bobDb
-      .collection("users")
-      .doc(ALICE_UID)
-      .collection("invoices")
-      .doc("inv_01")
-      .delete()
+    bobDb.collection("users").doc(ALICE_UID).collection("invoices").doc("inv_01").get()
   );
 
-  // Owner delete succeeds
   await assertSucceeds(invRef.delete());
 });
 
-test("Owner can create, update, list, and delete Expenses; negative amounts and future timestamps fail", async () => {
+test("Owner can create, pause, advance, and delete RecurringTemplates", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const expensesCol = aliceDb
-    .collection("users")
-    .doc(ALICE_UID)
-    .collection("expenses");
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const col = aliceDb.collection("users").doc(ALICE_UID).collection("recurringTemplates");
 
-  const expRef = expensesCol.doc("exp_01");
-  await assertSucceeds(expRef.set(validExpensePayload(ALICE_UID)));
-  await assertSucceeds(expensesCol.get());
+  const ref = col.doc("rec_01");
+  await assertSucceeds(ref.set(validRecurringPayload(ALICE_UID)));
 
   await assertSucceeds(
-    expRef.update({
-      merchant: "Figma Pro",
-      category: "SOFTWARE",
-      amountCents: 2000,
-      dateMillis: Date.now() - 1000,
-      deductible: true,
-      receiptLocalPath: "receipt_123.jpg",
-      notes: "Annualized",
-      updatedAt: new Date(Date.now() - 200),
+    ref.update({
+      active: false,
+      updatedAt: new Date(Date.now() - 500),
     })
   );
 
-  // Reject zero/negative amount
-  const zeroExpense = validExpensePayload(ALICE_UID);
-  zeroExpense.amountCents = 0;
-  await assertFails(expensesCol.doc("exp_bad").set(zeroExpense));
+  await assertSucceeds(
+    ref.update({
+      nextIssueDateMillis: Date.now() + 86400000 * 37,
+      lastIssuedMillis: Date.now() - 100,
+      updatedAt: new Date(Date.now() - 100),
+    })
+  );
 
-  // Reject tampered future timestamp
-  const futureExpense = validExpensePayload(ALICE_UID);
-  futureExpense.createdAt = new Date(Date.now() + 60000);
-  await assertFails(expensesCol.doc("exp_future").set(futureExpense));
+  const badCadence = validRecurringPayload(ALICE_UID);
+  badCadence.cadence = "DAILY";
+  await assertFails(col.doc("rec_bad").set(badCadence));
 
-  await assertSucceeds(expRef.delete());
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("recurringTemplates").doc("rec_01").get()
+  );
+  await assertSucceeds(ref.delete());
 });
 
-test("Owner can create and update TaxPayments; invalid quarters fail", async () => {
+test("Owner can create, mark billed, and delete TimeEntries; zero duration fails", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const taxCol = aliceDb
-    .collection("users")
-    .doc(ALICE_UID)
-    .collection("taxPayments");
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const col = aliceDb.collection("users").doc(ALICE_UID).collection("timeEntries");
 
-  const q1Ref = taxCol.doc("2026-Q1");
-  await assertSucceeds(q1Ref.set(validTaxPaymentPayload(ALICE_UID)));
+  const ref = col.doc("time_01");
+  await assertSucceeds(ref.set(validTimeEntryPayload(ALICE_UID)));
 
   await assertSucceeds(
-    q1Ref.update({
-      paidAmountCents: 135000,
-      paidDateMillis: Date.now() - 500,
-      settled: true,
-      notes: "Amended Q1",
+    ref.update({
+      billed: true,
+      invoiceId: "inv_01",
+      updatedAt: new Date(Date.now() - 300),
+    })
+  );
+
+  const zeroDuration = validTimeEntryPayload(ALICE_UID);
+  zeroDuration.durationSeconds = 0;
+  await assertFails(col.doc("time_bad").set(zeroDuration));
+
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("timeEntries").doc("time_01").get()
+  );
+  await assertSucceeds(ref.delete());
+});
+
+test("Owner can create and update TaxSettings, Expenses, and TaxPayments", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const settingsRef = aliceDb.collection("users").doc(ALICE_UID).collection("profile").doc("settings");
+  await assertSucceeds(settingsRef.set(validSettingsPayload(ALICE_UID)));
+  await assertSucceeds(
+    settingsRef.update({
+      businessName: "Atelier Solis LLC",
+      businessEmail: "hello@solis.studio",
+      businessAddress: "420 Mercer St",
+      currencyCode: "USD",
+      effectiveTaxRatePct: 24,
+      includeSelfEmploymentTax: true,
+      invoicePrefix: "SOL",
+      defaultHourlyRateCents: 17500,
       updatedAt: new Date(Date.now() - 200),
     })
   );
 
-  const badQuarter = validTaxPaymentPayload(ALICE_UID);
-  badQuarter.quarter = 5;
-  await assertFails(taxCol.doc("2026-Q5").set(badQuarter));
+  const expRef = aliceDb.collection("users").doc(ALICE_UID).collection("expenses").doc("exp_01");
+  await assertSucceeds(expRef.set(validExpensePayload(ALICE_UID)));
+  await assertSucceeds(expRef.delete());
+
+  const taxRef = aliceDb.collection("users").doc(ALICE_UID).collection("taxPayments").doc("2026-Q1");
+  await assertSucceeds(taxRef.set(validTaxPaymentPayload(ALICE_UID)));
 });

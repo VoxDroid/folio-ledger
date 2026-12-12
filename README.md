@@ -1,42 +1,49 @@
 # Folio
 
-**Swiss editorial freelance invoice, expense, and tax reserve vault for Android.**
+**Archival Monograph Atelier finance studio for independent freelancers — combining invoicing, client dossiers, live time tracking, recurring retainers, receipt vaulting, and quarterly tax reserve planning on Android.**
 
-Folio is a native Android application built with Kotlin and Jetpack Compose for independent freelancers, designers, engineers, and consultants. It pairs a strict Swiss broadsheet typographic aesthetic with real-time cloud synchronization, itemized PDF invoicing, receipt vaulting, multi-year quarterly tax reserve calculations, and Google Play subscription billing.
+Folio is a native Android application built with Kotlin and Jetpack Compose. It pairs a bespoke editorial print aesthetic (cotton-rag paper, obsidian ink, deep forest plates, warm terracotta accents, `Fraunces` display serif, `Plus Jakarta Sans` UI sans, and tabular `JetBrains Mono` numerals) with real-time Cloud Firestore synchronization, Google Sign-In, and **every workflow unlocked out of the box** with zero paywalls or PDF watermarks.
+
+---
+
+## Interface Previews
+
+> *Design showcase previews illustrating Folio's Archival Monograph Atelier interface across its four primary modules.*
+
+| 01 · Ledger Overview | 02 · Invoices, Recurring & Clients | 03 · Expense & Receipt Vault | 04 · Tax Reserve Vault |
+| :---: | :---: | :---: | :---: |
+| ![Ledger Overview](docs/screenshots/ledger_overview.jpg) | ![Invoices Hub](docs/screenshots/invoices_hub.jpg) | ![Receipt Vault](docs/screenshots/receipt_vault.jpg) | ![Tax Vault](docs/screenshots/tax_vault.jpg) |
 
 ---
 
 ## Key Features
 
-- **01 / Ledger Overview**
-  - Real-time **Safe-to-Spend (After Tax)** balance computed in integer cents
-  - Animated revenue allocation bar (Safe to Spend vs. Tax Reserve vs. Deductible Costs)
-  - 6-month cashflow bar chart (Collected vs. Deductible Expenses)
-  - Client ledger breakdown showing paid totals, open balances, and collection rates
-  - Unified recent activity stream across invoices and expenses
+- **01 / Ledger Overview & Studio Chronograph**
+  - Real-time **Safe-to-Spend (After Tax)** balance computed in overflow-safe integer cents (`Long`)
+  - Clipped-corner deep-forest Hero Plate with offset terracotta registration shadow
+  - Live **Studio Chronograph** (60-tick horizontal dial, start/pause/resume/stop, manual time log composer, and one-tap **Bill Selected Hours -> Invoice** conversion that marks logged sessions billed)
+  - Architectural revenue allocation ruler bar (Safe-to-Spend vs. Tax Reserve vs. Deductible Costs)
+  - Diagonal-hatched **6-Month Cashflow** chart (Collected vs. Deductible Expenses) and unified activity register
 
-- **02 / Client Invoices**
-  - Search by client name, invoice number, or email, plus status filter tabs (`ALL`, `DRAFT`, `SENT`, `PAID`, `OVERDUE`)
-  - Automatic effective-overdue flagging for past-due `SENT` invoices
-  - Itemized multi-line invoice composer with Net 7 / Net 14 / Net 30 due terms and tax rate clamping (0–50%)
-  - One-tap **Mark Paid** quick action and **Duplicate Invoice** into a fresh numbered draft
-  - Vector **Swiss-grid PDF export** (`InvoicePdfExporter`) with share sheet integration (unbranded studio footer on Folio Pro)
+- **02 / Invoices, Recurring Retainers & Clients Hub**
+  - **Invoices Register**: Search by client, invoice number, or email; filter by `ALL`, `DRAFT`, `SENT`, `PAID`, or `OVERDUE`; automatic effective-overdue detection for past-due `SENT` invoices; multi-line composer with Net 7 / Net 14 / Net 30 due terms and tax rate clamping (0–50%); one-tap **Mark Paid**, **Duplicate**, **Payment Reminder** share sheet + reminder count tracking, and clean unbranded **A4 Atelier PDF Export**
+  - **Recurring Retainers**: Create `WEEKLY`, `BIWEEKLY`, `MONTHLY`, or `QUARTERLY` templates, track monthly recurring run rate, pause/resume schedules, and **Issue Now** into a numbered invoice while automatically advancing the next scheduled issue date
+  - **Clients Hub**: Dedicated client directory with default hourly rates, contact details, billing history dossiers (paid, open, overdue, unbilled hours), and quick one-tap invoicing
 
 - **03 / Expense & Receipt Vault**
-  - Search expenses by merchant, category, or memo, plus **Deductible Only** filter and interactive category distribution bars
-  - Zero-permission receipt photo attachments using the system **Android Photo Picker** (`PickVisualMedia`) stored inside app-private storage
-  - Full edit/delete lifecycle updating tax deductions immediately
+  - Open-paper split-currency summary (`Deductible` vs. `Non-Deductible`), searchable ruled register, and numbered category proportion bars
+  - Tactile serrated receipt voucher inspection with zero-permission **Android Photo Picker** (`PickVisualMedia`) attachments saved strictly inside app-private storage (`filesDir/receipts/`)
+  - Full edit/delete lifecycle updating deductible totals and tax reserves in real time
 
 - **04 / Tax Reserve Vault**
-  - Multi-year scope selector (`TY 2026`, `TY 2025`, etc.)
-  - Configurable income tax rate (0–60%) and toggleable **15.3% Self-Employment Tax** (with 50% SE tax deduction applied to taxable income)
-  - Custom quarterly settlement modal supporting exact payment amounts, filing confirmation memos, overpaid credit tracking, and reopening settled quarters
-  - Pro-gated **Year-Scoped Accountant CSV Export** with formula-injection sanitization
+  - Multi-year scope selector (`TY 2026`, `TY 2025`, etc.) with strict year-bound filtering
+  - Configurable effective income tax rate (0–60%) and toggleable **15.3% Self-Employment Tax** (with 50% SE tax deduction applied to taxable income)
+  - Quarterly settlement modal (`Q1`–`Q4`) supporting custom payment amounts, filing memos, overpaid credit tracking, and reopening settled quarters
+  - **Year-Scoped Accountant CSV Export** (RFC 4180 compliant with spreadsheet formula-injection sanitization)
 
-- **Monetization & Cloud Sync**
-  - **Google Sign-In** via Jetpack `CredentialManager` (`GetSignInWithGoogleOption` + returning-user auto sign-in)
-  - **Cloud Firestore** real-time sync isolated per authenticated user under zero-trust security rules
-  - **Google Play Billing** integration (`folio_pro_monthly` and `folio_pro_annual`) with purchase acknowledgment and restore support (Free tier: up to 3 invoices and 10 expenses)
+- **Cloud Sync & Authentication**
+  - Strict **Google Sign-In** via Jetpack `CredentialManager` (`GetSignInWithGoogleOption` + returning-user auto sign-in); no anonymous or preview bypass modes
+  - **Cloud Firestore** real-time sync across 7 user-scoped collections protected by zero-trust security rules
 
 ---
 
@@ -44,13 +51,12 @@ Folio is a native Android application built with Kotlin and Jetpack Compose for 
 
 | Layer | Technology |
 | --- | --- |
-| Language & Async | Kotlin, Coroutines, StateFlow / SharedFlow |
-| UI & Navigation | Jetpack Compose, Material 3, Adaptive `BoxWithConstraints` (`Compact` bottom index bar / `Medium`+ Swiss navigation rail) |
+| Language & Async | Kotlin, Coroutines, `StateFlow` / `SharedFlow` |
+| UI & Typography | Jetpack Compose, Material 3, Adaptive `BoxWithConstraints` (Index Dock / Navigation Rail), bundled `Fraunces`, `Plus Jakarta Sans`, `JetBrains Mono` |
 | Authentication | Firebase Authentication + Jetpack `CredentialManager` (Google ID) |
-| Cloud Database | Cloud Firestore with strict user-scoped `firestore.rules` |
-| Billing | Google Play Billing Library (`billing-ktx`) |
-| Media & Export | Android Photo Picker, `Coil`, `android.graphics.pdf.PdfDocument`, `FileProvider`, RFC 4180 CSV |
-| Testing | JUnit 4, `kotlinx-coroutines-test`, Node.js Firestore Rules emulator suite |
+| Cloud Database | Cloud Firestore with zero-trust user-scoped `firestore.rules` |
+| Media & Export | Android Photo Picker (`PickVisualMedia`), `Coil`, `android.graphics.pdf.PdfDocument`, `FileProvider`, RFC 4180 CSV |
+| CI & Testing | GitHub Actions, JUnit 4, `kotlinx-coroutines-test` (38 unit, feature-flow & break tests), Android Lint, Node.js Firestore Rules emulator tests |
 
 ---
 
@@ -58,52 +64,59 @@ Folio is a native Android application built with Kotlin and Jetpack Compose for 
 
 ```text
 .
+├── .github/workflows/
+│   └── android-ci.yml                   # Automated tests, lint, debug & release APK builds + GitHub Releases
 ├── app/
 │   ├── build.gradle.kts                 # Android Gradle Kotlin DSL config & dependencies
-│   ├── proguard-rules.pro               # R8 keep rules for Firestore models & Play Billing
+│   ├── proguard-rules.pro               # R8 keep rules for Firestore models & crash symbolication
 │   ├── google-services.json             # Firebase client config (replace with your own for forks)
 │   └── src/
 │       ├── main/
-│       │   ├── AndroidManifest.xml      # Permissions (INTERNET, ACCESS_NETWORK_STATE) & FileProvider
+│       │   ├── AndroidManifest.xml      # Minimal permissions (INTERNET, ACCESS_NETWORK_STATE) & FileProvider
 │       │   ├── java/com/example/
-│       │   │   ├── MainActivity.kt      # App entry point, auth routing, adaptive shell & modal host
-│       │   │   ├── billing/
-│       │   │   │   └── PlayBillingManager.kt
+│       │   │   ├── MainActivity.kt      # Entry point, strict Google auth gate, adaptive shell & modal host
 │       │   │   ├── data/
 │       │   │   │   ├── model/FolioModels.kt
 │       │   │   │   ├── remote/FirestoreErrorHandler.kt
 │       │   │   │   └── repository/
 │       │   │   │       ├── LedgerRepository.kt
-│       │   │   │       ├── FirestoreLedgerRepository.kt
-│       │   │   │       └── TestLedgerRepository.kt
+│       │   │   │       └── FirestoreLedgerRepository.kt
 │       │   │   ├── domain/
 │       │   │   │   └── TaxCalculator.kt
 │       │   │   ├── export/
-│       │   │   │   └── InvoicePdfExporter.kt
+│       │   │   │   └── InvoicePdfExporter.kt   # A4 PDF exporter, TaxCsvExporter & ReceiptStorage
 │       │   │   └── ui/
 │       │   │       ├── FolioViewModel.kt
-│       │       │       ├── auth/AuthScreen.kt
-│       │       │       ├── components/
-│       │       │       │   ├── SwissCharts.kt
-│       │       │       │   └── SwissComponents.kt
-│       │       │       ├── screens/
-│       │       │       │   ├── LedgerOverviewScreen.kt
-│       │       │       │   ├── InvoicesScreen.kt
-│       │       │       │   ├── ExpensesScreen.kt
-│       │       │       │   └── TaxVaultScreen.kt
-│       │       │       └── theme/
+│       │   │       ├── auth/AuthScreen.kt
+│       │   │       ├── components/
+│       │   │       │   ├── SwissCharts.kt
+│       │   │       │   └── SwissComponents.kt
+│       │   │       ├── screens/
+│       │   │       │   ├── LedgerOverviewScreen.kt
+│       │   │       │   ├── InvoicesScreen.kt
+│       │   │       │   ├── ClientsAndRecurringDialogs.kt
+│       │   │       │   ├── TimeTrackerDialogs.kt
+│       │   │       │   ├── ExpensesScreen.kt
+│       │   │       │   └── TaxVaultScreen.kt
+│       │   │       └── theme/
 │       │   │           ├── Color.kt
 │       │   │           ├── Theme.kt
 │       │   │           └── Type.kt
-│       │   └── res/                     # Strings, adaptive icons, XML file paths & backup rules
+│       │   └── res/
+│       │       ├── font/                # fraunces.ttf, plus_jakarta_sans.ttf, jetbrains_mono.ttf
+│       │       └── ...                  # Strings, adaptive icons, FileProvider paths & backup rules
 │       └── test/java/com/example/
+│           ├── data/repository/
+│           │   └── TestLedgerRepository.kt     # Test-only in-memory repository (excluded from production APK)
 │           ├── TaxCalculatorTest.kt
 │           ├── FolioFeatureFlowTest.kt
+│           ├── FolioBreakTest.kt               # Overflow, concurrency, injection & boundary stress tests
 │           └── ExampleUnitTest.kt
 ├── docs/
-│   ├── ARCHITECTURE.md                  # Deep dive into state, math, export, & Firestore schema
-│   └── PLAY_STORE_DEPLOYMENT.md         # Step-by-step Play Console & Firebase production checklist
-├── firebase-blueprint.json              # Canonical Firestore entity schema
+│   ├── screenshots/                     # Showcase UI preview renders
+│   ├── ARCHITECTURE.md                  # Deep dive into state, math, exports & 7-collection Firestore schema
+│   └── PLAY_STORE_DEPLOYMENT.md         # Step-by-step Play Console, Firebase & CI release checklist
+├── firebase-blueprint.json              # Canonical Firestore entity schema (7 entities)
 ├── firebase.json                        # Firestore database & local emulator config
 ├── firestore.rules                      # Zero-trust Firestore security rules
 ├── firestore.test.js                    # Automated Firestore rules tests
@@ -116,19 +129,18 @@ Folio is a native Android application built with Kotlin and Jetpack Compose for 
 
 ### Prerequisites
 
-- **Android Studio** (Meerkat / Ladybug or newer) with JDK 17+
-- **Android SDK 36** (`minSdk = 24`, `targetSdk = 36`)
-- A **Firebase project** with Authentication (Google provider) and Cloud Firestore enabled
-- *(Optional for billing)* A **Google Play Developer** account
+- **Android Studio** (Meerkat / Ladybug or newer) with **JDK 17+** (CI runs **Temurin JDK 21**)
+- **Android SDK 36** (`minSdk = 24`, `targetSdk = 36`, `compileSdk = 36.1`)
+- A **Firebase project** with Authentication (**Google** provider) and **Cloud Firestore** enabled
 
 ### 1. Clone and Configure Application ID
 
 ```bash
-git clone https://github.com/<your-username>/folio.git
-cd folio
+git clone https://github.com/<your-username>/folio-ledger.git
+cd folio-ledger
 ```
 
-Before publishing your own build, change `applicationId` in `app/build.gradle.kts` to a unique package identifier you own (keep `namespace = "com.example"` unchanged unless you also move Kotlin source folders):
+Before publishing your own build, update `applicationId` in `app/build.gradle.kts` to a unique package identifier you own (keep `namespace = "com.example"` unchanged unless you also relocate the Kotlin package directories):
 
 ```kotlin
 defaultConfig {
@@ -140,53 +152,58 @@ defaultConfig {
 ### 2. Connect Your Own Firebase Project
 
 1. Create a project in the [Firebase Console](https://console.firebase.google.com/).
-2. Enable **Authentication -> Sign-in method -> Google** and copy your Web client ID if needed.
+2. Enable **Authentication -> Sign-in method -> Google**.
 3. Register your Android app with your `applicationId` and add your debug and release **SHA-1 / SHA-256** certificate fingerprints.
-4. Download the new `google-services.json` and place it at `app/google-services.json`.
-5. Create a Cloud Firestore database and update `firestore_database_id` in `app/src/main/res/values/firebase_applet_config.xml` and `firebase.json` (set to `(default)` if using the default Firestore database).
+4. Download `google-services.json` and place it at `app/google-services.json`.
+5. Create a Cloud Firestore database and update `firestore_database_id` in `app/src/main/res/values/firebase_applet_config.xml` and `firebase.json` (use `(default)` if using the default Firestore database).
 6. Deploy the zero-trust security rules:
 
 ```bash
 firebase deploy --only firestore:rules
 ```
 
-### 3. Configure Google Play Subscriptions
+### 3. Build & Run
 
-In Google Play Console under **Monetize -> Subscriptions**, create two subscription products matching `PlayBillingManager.kt`:
-
-- `folio_pro_monthly`
-- `folio_pro_annual`
-
-Attach base plans and activate both products. Without active Play Console products on a licensed test track, the paywall displays a fallback status message when checkout is tapped.
-
-### 4. Build & Run
-
-Restore the shared debug keystore (if not present) and build the debug APK:
+Restore the debug keystore (if not present) and build the debug APK:
 
 ```bash
 base64 -d debug.keystore.base64 > debug.keystore
 ./gradlew :app:assembleDebug
 ```
 
-Build a signed release APK/AAB using environment variables (never commit keystores or passwords):
+Build a signed release APK or Play Store App Bundle (`.aab`) using environment variables (never commit upload keystores or passwords):
 
 ```bash
 export KEYSTORE_PATH="/path/to/your-upload-key.jks"
 export STORE_PASSWORD="your-store-password"
 export KEY_PASSWORD="your-key-password"
-./gradlew :app:bundleRelease
+./gradlew :app:assembleRelease   # Signed APK
+./gradlew :app:bundleRelease     # Signed Play Store AAB
 ```
+
+### 4. GitHub Actions CI & Releases
+
+`.github/workflows/android-ci.yml` automatically runs unit/feature/break tests, Android Lint, debug APK builds, and signed release APK builds on every push/PR, and publishes GitHub Releases on `v*` tags or manual `workflow_dispatch`.
+
+Configure these optional repository secrets for production CI signing and live Firebase builds:
+- `GOOGLE_SERVICES_JSON` (raw JSON or base64-encoded `app/google-services.json`; CI synthesizes a build-only placeholder when absent)
+- `RELEASE_KEYSTORE_BASE64` (base64-encoded upload keystore `.jks`)
+- `STORE_PASSWORD` and `KEY_PASSWORD`
 
 ---
 
 ## Testing & Verification
 
-### JVM Unit & Feature-Flow Tests
+### JVM Unit, Feature-Flow & Deep Break Tests (38 Tests)
 
-Runs all domain calculation tests (`TaxCalculatorTest`, CSV filtering, overdue/client math) and ViewModel flow tests (`FolioFeatureFlowTest`, backed by `TestLedgerRepository`):
+Runs domain calculation tests (`TaxCalculatorTest`), end-to-end ViewModel lifecycle flows (`FolioFeatureFlowTest`), and overflow/concurrency/CSV-injection/boundary break tests (`FolioBreakTest`):
 
 ```bash
-./gradlew :app:testDebugUnitTest --tests "com.example.TaxCalculatorTest" --tests "com.example.FolioFeatureFlowTest" --tests "com.example.ExampleUnitTest"
+./gradlew :app:testDebugUnitTest \
+  --tests "com.example.TaxCalculatorTest" \
+  --tests "com.example.FolioFeatureFlowTest" \
+  --tests "com.example.FolioBreakTest" \
+  --tests "com.example.ExampleUnitTest"
 ```
 
 ### Android Lint
@@ -208,7 +225,7 @@ firebase emulators:exec --only firestore "node --test firestore.test.js"
 ## Documentation
 
 - [Architecture & Data Model (`docs/ARCHITECTURE.md`)](docs/ARCHITECTURE.md)
-- [Google Play Deployment Guide (`docs/PLAY_STORE_DEPLOYMENT.md`)](docs/PLAY_STORE_DEPLOYMENT.md)
+- [Google Play & Release Deployment Guide (`docs/PLAY_STORE_DEPLOYMENT.md`)](docs/PLAY_STORE_DEPLOYMENT.md)
 - [Contributing Guidelines (`CONTRIBUTING.md`)](CONTRIBUTING.md)
 - [Security Policy (`SECURITY.md`)](SECURITY.md)
 

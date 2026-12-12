@@ -1,6 +1,6 @@
 {
   "name": "Folio",
-  "description": "Swiss editorial freelance invoice, expense, and tax vault with cloud sync and Google Play subscriptions.",
+  "description": "Modern Atelier studio ledger for freelance invoicing, client management, time tracking, recurring templates, expenses, and quarterly tax reserves with cloud sync.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

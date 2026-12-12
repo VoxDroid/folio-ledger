@@ -21,7 +21,3 @@
 -keepclassmembers class com.example.data.model.** { *; }
 -keep class com.example.data.model.** { *; }
 
-# Preserve Google Play Billing AIDL and response classes
--keep class com.android.vending.billing.** { *; }
--keep class com.android.billingclient.** { *; }
-
