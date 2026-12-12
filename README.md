@@ -164,10 +164,16 @@ firebase deploy --only firestore:rules
 
 ### 3. Build & Run
 
-Restore the debug keystore (if not present) and build the debug APK:
+Create or restore `debug.keystore` (if not already present) and build the debug APK:
 
 ```bash
-base64 -d debug.keystore.base64 > debug.keystore
+if [ -f debug.keystore.base64 ]; then
+  base64 -d debug.keystore.base64 > debug.keystore
+elif [ ! -f debug.keystore ]; then
+  keytool -genkeypair -v -keystore debug.keystore -storepass android -keypass android \
+    -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+    -dname "CN=Android Debug, O=Android, C=US"
+fi
 ./gradlew :app:assembleDebug
 ```
 
